@@ -2,7 +2,7 @@
    Thư viện và mô hình có số phiên bản cố định: dùng bản đã lưu trước. Ngoài hai loại này không lưu gì. */
 'use strict';
 // đổi tệp của app thì tăng OWN; LIB chỉ tăng khi đổi thư viện, để máy khỏi tải lại mô hình
-const OWN = 'meitan-app-v6', LIB = 'meitan-lib-v1', ROOT = new URL('./', self.location).href;
+const OWN = 'meitan-app-v7', LIB = 'meitan-lib-v1', ROOT = new URL('./', self.location).href;
 const FILES = ['', 'style.css', 'collage.css', 'crop.css', 'layers.css', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png',
   ...['engine', 'presets', 'shape', 'detect', 'erase', 'spots', 'idphoto', 'collage', 'crop', 'layers', 'app', 'ui'].map(n => `js/${n}.js`)];
 // giữ khớp với CDN, M trong js/detect.js và HEIC trong js/app.js
@@ -11,7 +11,8 @@ const LIBS = ['https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/', '
 const CORE = [...['vision_bundle.mjs', 'wasm/vision_wasm_internal.js', 'wasm/vision_wasm_internal.wasm'].map(p => LIBS[0]+p),
   ...['face_landmarker/face_landmarker/float16/1/face_landmarker.task', 'pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task', 'image_segmenter/selfie_multiclass_256x256/float32/1/selfie_multiclass_256x256.tflite'].map(p => LIBS[2]+p)];
 
-const keep = async (name, key, res) => { try { await (await caches.open(name)).put(key, res); } catch (e) { console.warn(e); } }; // hết chỗ lưu thì bỏ qua
+// nạp đủ tệp rồi mới lưu: lưu thẳng từ luồng tải thì tệp mô hình 16 MB báo lỗi mạng trên Chromium. Hết chỗ lưu thì bỏ qua
+const keep = async (name, key, res) => { try { const b = await res.arrayBuffer(); await (await caches.open(name)).put(key, new Response(b, { headers:{ 'content-type':res.headers.get('content-type') || 'application/octet-stream' } })); } catch (e) { console.warn(e); } };
 const ownKey = url => { const u = url.split(/[?#]/)[0]; if (!u.startsWith(ROOT)) return null; const p = u.slice(ROOT.length); return p === 'index.html' ? ROOT : FILES.includes(p) ? u : null; };
 
 // thiếu một tệp thì thôi, giữ nguyên bản cũ đang đủ; lần mở sau tự thử lại
