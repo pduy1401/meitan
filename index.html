@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="color-scheme" content="dark">
+<meta name="format-detection" content="telephone=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Meitan">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>Meitan</title>
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='7' fill='%23ff3b68'/%3E%3Cpath d='M12 4l2 6 6 2-6 2-2 6-2-6-6-2 6-2z' fill='white'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="collage.css">
+<link rel="stylesheet" href="crop.css">
+</head>
+<body>
+<header>
+  <h1>Meitan</h1>
+  <button type="button" id="open" aria-label="Mở ảnh"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12.500V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h6M4.500 16.500l4-4 4.500 4.500M15 9v.01M18.500 15.500v6M15.500 18.500h6"/></svg><span>Mở ảnh</span></button>
+  <div class="mid">
+    <button type="button" class="ico" id="undo" title="Hoàn tác (Ctrl+Z)" aria-label="Hoàn tác" disabled><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
+    <button type="button" class="ico" id="redo" title="Làm lại (Ctrl+Y)" aria-label="Làm lại" disabled><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
+    <button type="button" id="reset" disabled>Về ảnh gốc</button>
+  </div>
+  <div class="save"><button type="button" class="primary" id="save" aria-expanded="false" aria-controls="saveMenu" disabled>Lưu ảnh</button>
+    <div id="saveMenu" hidden><b>Cỡ ảnh</b><div id="sizes"></div><button type="button" id="jpg">JPG, tệp nhẹ</button><button type="button" id="png">PNG, nét nhất</button></div></div>
+</header>
+<main>
+  <div class="work">
+    <div id="stage">
+      <canvas id="view" hidden></canvas>
+      <canvas id="mark" hidden></canvas>
+      <div id="zones" hidden><div class="zone"><span>Đầu vùng chân</span></div><div class="zone"><span>Cuối vùng chân</span></div></div>
+      <div id="cursor" hidden></div>
+      <div id="empty">
+        <svg class="art" viewBox="0 0 200 150" aria-hidden="true">
+          <defs>
+            <clipPath id="aFrame"><rect x="20" y="8" width="160" height="134" rx="16"/></clipPath>
+            <clipPath id="aRight"><rect x="100" y="0" width="100" height="150"/></clipPath>
+          </defs>
+          <g clip-path="url(#aFrame)">
+            <path fill="#dcd8d6" d="M0 0h200v150H0z"/>
+            <path fill="#6f6663" d="M66 72c0-28 14-44 34-44s34 16 34 44v44H66z"/>
+            <path fill="#a89f9b" d="M50 150c0-22 18-32 50-32s50 10 50 32z"/>
+            <path fill="#c0b0a8" d="M90 96h20v22c0 7-20 7-20 0z"/>
+            <ellipse fill="#cfc0b8" cx="100" cy="76" rx="24" ry="30"/>
+            <path fill="#6f6663" d="M74 74c2-18 14-28 30-30 12 3 20 14 22 30 4-26-8-42-26-42S70 48 74 74z"/>
+            <g clip-path="url(#aRight)">
+              <path fill="#ffe3d8" d="M0 0h200v150H0z"/>
+              <path fill="#5a2c27" d="M66 72c0-28 14-44 34-44s34 16 34 44v44H66z"/>
+              <path fill="#ff3b68" d="M50 150c0-22 18-32 50-32s50 10 50 32z"/>
+              <path fill="#f3b99f" d="M90 96h20v22c0 7-20 7-20 0z"/>
+              <ellipse fill="#ffd0b8" cx="100" cy="76" rx="24" ry="30"/>
+              <circle fill="#f79c90" cx="115" cy="85" r="5"/>
+              <path fill="#5a2c27" d="M74 74c2-18 14-28 30-30 12 3 20 14 22 30 4-26-8-42-26-42S70 48 74 74z"/>
+            </g>
+            <path fill="none" stroke="#4a3430" stroke-width="2" d="M85 76c2 2.500 6 2.500 8 0M107 76c2 2.500 6 2.500 8 0"/>
+            <path fill="none" stroke="#b5434f" stroke-width="2.500" d="M93 92c4 4 10 4 14 0"/>
+          </g>
+          <path stroke="#fff" stroke-width="3" d="M100 8v134"/>
+          <circle cx="100" cy="122" r="11" fill="#fff" stroke="#e6dfe1" stroke-width="1"/>
+          <path fill="none" stroke="#ff3b68" stroke-width="2" d="M97 118l-4 4 4 4M103 118l4 4-4 4"/>
+        </svg>
+        <p class="lead"><span class="wide">Kéo ảnh vào đây</span><span class="small">Chọn ảnh để bắt đầu</span></p>
+        <p><span class="wide">hoặc dán bằng Ctrl+V. </span>Nhận cả ảnh HEIC của iPhone.</p>
+        <div class="start"><button type="button" class="primary" id="open2">Chọn ảnh</button><button type="button" id="collage0">Ghép ảnh</button></div>
+        <p class="safe">Ảnh được xử lý ngay trên máy bạn, không tải lên mạng.</p>
+      </div>
+      <div id="badge" hidden>Ảnh gốc</div>
+      <div id="busy" role="status" hidden>Đang nhận diện…</div>
+      <div id="toast" role="status" hidden></div>
+    </div>
+    <div class="tools">
+      <div class="zoom"><button type="button" id="zout" aria-label="Thu nhỏ">−</button><button type="button" id="zoomv" title="Vừa khung">100%</button><button type="button" id="zin" aria-label="Phóng to">+</button></div>
+      <button type="button" id="eye" aria-pressed="false" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 4l16 16"/></svg><span>Xem ảnh gốc</span></button>
+    </div>
+  </div>
+  <nav id="tabs" aria-label="Công cụ" hidden></nav>
+  <aside id="panel" hidden></aside>
+</main>
+<input type="file" id="file" accept="image/*,.heic,.heif" hidden>
+<script src="js/engine.js"></script>
+<script src="js/presets.js"></script>
+<script src="js/shape.js"></script>
+<script src="js/detect.js"></script>
+<script src="js/erase.js"></script>
+<script src="js/collage.js"></script>
+<script src="js/crop.js"></script>
+<script src="js/app.js"></script>
+<script src="js/ui.js"></script>
+<script>
+// chỉ khi mở qua https: cài lên màn hình chính và dùng được lúc mất mạng
+if (location.protocol === 'https:') {
+  document.head.append(Object.assign(document.createElement('link'), { rel:'manifest', href:'manifest.webmanifest' }));
+  if ('serviceWorker' in navigator) addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').catch(e => console.warn(e));
+    // nhận diện tải xong mới lưu để dùng lúc mất mạng, khỏi tải hai lần
+    navigator.serviceWorker.ready.then(r => Detect.load().then(() => r.active.postMessage('core'))).catch(() => {});
+  });
+}
+</script>
+</body>
+</html>

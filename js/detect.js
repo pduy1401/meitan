@@ -1,0 +1,119 @@
+/* Nhận diện mặt, dáng người, vùng da bằng MediaPipe. Mô hình tải về trình duyệt; ảnh không rời khỏi máy. */
+(function () {
+'use strict';
+const CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21', M = 'https://storage.googleapis.com/mediapipe-models/';
+let ready;
+function load() {
+  return ready || (ready = (async () => {
+    const V = await import(CDN + '/vision_bundle.mjs'), fs = await V.FilesetResolver.forVisionTasks(CDN + '/wasm');
+    const base = path => ({ baseOptions: { modelAssetPath: M + path, delegate: 'CPU' }, runningMode: 'IMAGE' });
+    const [face, pose, seg] = await Promise.all([
+      V.FaceLandmarker.createFromOptions(fs, { ...base('face_landmarker/face_landmarker/float16/1/face_landmarker.task'), numFaces: 8, minFaceDetectionConfidence: .4, minFacePresenceConfidence: .4 }),
+      V.PoseLandmarker.createFromOptions(fs, { ...base('pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task'), numPoses: 4 }),
+      V.ImageSegmenter.createFromOptions(fs, { ...base('image_segmenter/selfie_multiclass_256x256/float32/1/selfie_multiclass_256x256.tflite'), outputConfidenceMasks: true, outputCategoryMask: false }),
+    ]);
+    return { face, pose, seg };
+  })().catch(e => { ready = null; throw e; }));
+}
+const avg = (f, i) => f.reduce((s, p) => s + p[i], 0) / f.length;
+
+async function run(src) {
+  const D = await load(), W = src.width, H = src.height;
+  const k = Math.min(1, 1280 / Math.max(W, H)), im = Shape.mk(W*k, H*k); im.getContext('2d').drawImage(src, 0, 0, im.width, im.height);
+  // đệm thành ảnh vuông: mô hình đo lệch khi ảnh không vuông
+  const n = Math.max(im.width, im.height), sq = Shape.mk(n, n), sx = sq.getContext('2d'), kx = n/im.width, ky = n/im.height;
+  sx.fillStyle = '#888'; sx.fillRect(0, 0, n, n); sx.drawImage(im, 0, 0);
+  const faces = D.face.detect(sq).faceLandmarks.map(l => l.map(p => [p.x*kx, p.y*ky]));
+  const poses = D.pose.detect(sq).landmarks.map(l => l.map(p => [p.x*kx, p.y*ky, p.visibility ?? 1]));
+  // người lớn nhất trong ảnh đứng đầu: dùng làm chuẩn cho mức tự động và vùng chân
+  const size = p => { const q = i => [p[i][0]*W, p[i][1]*H]; return Math.max(Shape.dist(q(11), q(12)), Shape.dist(Shape.mid(q(11), q(12)), Shape.mid(q(23), q(24)))); };
+  poses.sort((a, b) => size(b)-size(a));
+  // mặt nhỏ trong ảnh toàn thân: cắt vùng đầu, phóng to rồi nhận diện lại
+  for (const p of poses) {
+    const px = i => [p[i][0]*W, p[i][1]*H], c = px(0), r = Math.max(Shape.dist(px(7), px(8))*1.9, Shape.dist(px(11), px(12))*.62, 24);
+    if (faces.some(f => Math.hypot(avg(f, 0)*W-c[0], avg(f, 1)*H-c[1]) < r*.8)) continue;
+    const t = Shape.mk(512, 512), x = t.getContext('2d'); x.fillStyle = '#888'; x.fillRect(0, 0, 512, 512); x.drawImage(src, c[0]-r, c[1]-r, 2*r, 2*r, 0, 0, 512, 512);
+    const f = D.face.detect(t).faceLandmarks[0];
+    if (f) faces.push(f.map(q => [(c[0]-r+q.x*2*r)/W, (c[1]-r+q.y*2*r)/H]));
+  }
+  faces.sort((a, b) => avg(a, 0)-avg(b, 0));
+  // mặt nạ da = da mặt + da người
+  let seg = null, people = false; const res = D.seg.segment(im), ms = res.confidenceMasks;
+  if (ms && ms.length >= 4) {
+    const bg = ms[0].getAsFloat32Array(), a = ms[2].getAsFloat32Array(), b = ms[3].getAsFloat32Array(), w = ms[2].width, h = ms[2].height, c = Shape.mk(w, h), x = c.getContext('2d'), d = x.createImageData(w, h);
+    for (let i = 0; i < a.length; i++) { d.data[i*4] = Math.min(1, a[i]+b[i])*255; d.data[i*4+1] = d.data[i*4+2] = (1-bg[i])*255; d.data[i*4+3] = 255; }
+    x.putImageData(d, 0, 0);
+    const small = faces.length && Math.max(...faces.map(f => Shape.frame(f, W, H).fw)) < .16*Math.max(W, H), s = Math.min(1, (small ? 512 : 256)/Math.max(w, h)); // mặt nhỏ (ảnh toàn thân) cần viền người mịn hơn
+    seg = Shape.mk(w*s, h*s); seg.getContext('2d').drawImage(c, 0, 0, seg.width, seg.height);
+    const found = keepPeople(seg, faces, poses);
+    { const q = seg.getContext('2d').getImageData(0, 0, seg.width, seg.height).data; let m = 0; for (let i = 1; i < q.length; i += 4) if (q[i] > 128) m++; people = found && m > q.length/4*.004; }
+  }
+  res.close && res.close();
+  const more = analyse(src, faces, seg), feet = poses.flatMap(p => [p[27], p[28]].filter(k => k[2] > .5 && k[1] < 1));
+  more.info.people = people; more.info.focus = faces.length ? [more.info.flash[0], Math.min(.6, more.info.flash[1]+.2)] : [.5, .5]; more.info.ground = feet.length ? Math.min(1, Math.max(...feet.map(k => k[1]))+.02) : 0;
+  return { faces, poses, ...more };
+}
+
+/* bộ nhận diện hỏng giữa chừng thì bỏ đi, lần mở ảnh sau dựng lại từ đầu */
+async function safeRun(src) {
+  try { return await run(src); }
+  catch (e) { const old = ready; ready = null; if (old) old.then(D => { for (const k in D) try { D[k].close(); } catch {} }, () => {}); throw e; }
+}
+
+/* mặt nạ người chỉ giữ phần dính với mặt/thân đã nhận diện, bỏ tượng hay hình người ở nền */
+function keepPeople(seg, faces, poses) {
+  const seeds = [...faces.flatMap(f => [...[1, 10, 152, 50, 280].map(i => f[i]), ...[.6, 1, 1.6, 2.4].map(k => [f[152][0]+(f[152][0]-f[10][0])*k*.5, f[152][1]+(f[152][1]-f[10][1])*k])]), ...poses.flatMap(p => [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28].filter(i => p[i][2] > .5).map(i => p[i]))]; if (!seeds.length) return true;
+  const w = seg.width, h = seg.height, x = seg.getContext('2d'), im = x.getImageData(0, 0, w, h), d = im.data, on = new Uint8Array(w*h), st = [];
+  const push = (a, b) => { if (a < 0 || b < 0 || a >= w || b >= h) return; const i = b*w+a; if (!on[i] && d[i*4+1] > 140) { on[i] = 1; st.push(i); } };
+  for (const q of seeds) push(q[0]*w|0, q[1]*h|0);
+  while (st.length) { const i = st.pop(), a = i%w, b = i/w|0; push(a+1, b); push(a-1, b); push(a, b+1); push(a, b-1); }
+  const any = on.includes(1); if (!any) return false;
+  // phía trên vai chỉ nhận vùng quanh đầu và cánh tay, để vật ngay sau đầu không bị tính là người.
+  // Kênh B giữ bản chưa cắt (búi tóc, mũ) cho việc khoá nền
+  const heads = faces.map(f => { const y0 = f[10][1]*h, y1 = f[152][1]*h, x0 = f[10][0]*w, x1 = f[152][0]*w, r = Math.hypot(x1-x0, y1-y0)/2; return [(x0+x1)/2, (y0+y1)/2, r]; });
+  const bones = [], tops = heads.map(q => q[1]+q[2]*1.5);
+  for (const p of poses) { const q = i => [p[i][0]*w, p[i][1]*h], sw = Math.hypot(q(11)[0]-q(12)[0], q(11)[1]-q(12)[1]); tops.push(Math.min(q(11)[1], q(12)[1])-sw*.22);
+    for (const [i, j] of [[11,12],[11,13],[12,14],[13,15],[14,16],[15,19],[16,20]]) if (p[i][2] > .4 && p[j][2] > .4) bones.push([...q(i), ...q(j), Math.max(sw*.24, 3)]); }
+  const top = Math.min(...tops);
+  if (heads.length) for (let b = 0; b < Math.min(h, top); b++) for (let a = 0; a < w; a++) { const i = (b*w+a)*4+1; if (!d[i]) continue; let k = 0;
+    for (const [cx, cy, r] of heads) k = Math.max(k, 1-(Math.hypot(a-cx, (b-cy)*(b < cy ? .95 : .7))/r-1.4)/.3);
+    for (const [x0, y0, x1, y1, r] of bones) { const X = x1-x0, Y = y1-y0, t = Math.max(0, Math.min(1, ((a-x0)*X+(b-y0)*Y)/(X*X+Y*Y || 1))); k = Math.max(k, 2-Math.hypot(a-x0-X*t, b-y0-Y*t)/r); }
+    d[i] *= Math.max(0, Math.min(1, k)); }
+  // chừa thêm một viền nhỏ quanh phần đã giữ: nở theo hàng rồi theo cột
+  const R = Math.max(2, Math.round(Math.max(w, h)/128)), row = new Uint8Array(w*h), grow = (A, B, n, st, m, ln) => { for (let l = 0; l < n; l++) { let left = -1e9; const o = l*ln; for (let i = 0; i < m; i++) { if (A[o+i*st]) left = i; if (i-left <= R) B[o+i*st] = 1; } left = 1e9; for (let i = m-1; i >= 0; i--) { if (A[o+i*st]) left = i; if (left-i <= R) B[o+i*st] = 1; } } }, keep = new Uint8Array(w*h);
+  grow(on, row, h, 1, w, w); grow(row, keep, w, w, h, 1);
+  for (let i = 0; i < w*h; i++) if (!keep[i]) d[i*4+1] = d[i*4+2] = 0;
+  // lòng khuôn mặt luôn tính là người, kể cả khi đeo kính hay bộ tách nền bị thủng
+  for (const [cx, cy, r] of heads) for (let b = Math.max(0, cy-r|0); b < Math.min(h, cy+r); b++) for (let a = Math.max(0, cx-r|0); a < Math.min(w, cx+r); a++) if (Math.hypot((a-cx)/.62, b-cy) < r*.92) d[(b*w+a)*4+1] = d[(b*w+a)*4+2] = 255;
+  x.putImageData(im, 0, 0);
+  return true;
+}
+/* đo màu da, độ sần, độ sáng ảnh để đặt mức tự động */
+function analyse(src, faces, seg) {
+  const k = Math.min(1, 900/Math.max(src.width, src.height)), c = Shape.mk(src.width*k, src.height*k), x = c.getContext('2d', { willReadFrequently: true });
+  x.drawImage(src, 0, 0, c.width, c.height);
+  const W = c.width, H = c.height, d = x.getImageData(0, 0, W, H).data, L = i => (.299*d[i]+.587*d[i+1]+.114*d[i+2])/255;
+  let mean = 0, n = 0; for (let i = 0; i < d.length; i += 64) { mean += L(i); n++; } mean /= n;
+  let sd; const S = seg && { d: seg.getContext('2d').getImageData(0, 0, seg.width, seg.height).data, w: seg.width, h: seg.height };
+  const segAt = (u, v) => { if (!S) return 0; const a = Math.min(S.w-1, Math.max(0, u*S.w|0)), b = Math.min(S.h-1, Math.max(0, v*S.h|0)); return S.d[(b*S.w+a)*4]/255; };
+  const px = [], lips = []; let rough = 0, rn = 0;
+  for (const f of faces) {
+    const { fw } = Shape.frame(f, W, H), r = Math.max(1, Math.round(fw*.06));
+    for (const j of [50, 280, 205, 425, 151]) {
+      const cx = Math.round(f[j][0]*W), cy = Math.round(f[j][1]*H);
+      for (let yy = -r; yy <= r; yy++) for (let xx = -r; xx <= r; xx++) { const X = cx+xx, Y = cy+yy; if (X < 1 || Y < 1 || X >= W-1 || Y >= H-1) continue;
+        const i = (Y*W+X)*4; px.push([d[i]/255, d[i+1]/255, d[i+2]/255]); rough += Math.abs(L(i)*4-L(i-4)-L(i+4)-L(i-W*4)-L(i+W*4)); rn++; }
+    }
+    for (const [a, b] of [[13, 0], [14, 17]]) for (let t = .2; t < .9; t += .1) { const q = Shape.mid(f[a], f[b], t), X = q[0]*W|0, Y = q[1]*H|0; if (X >= 0 && Y >= 0 && X < W && Y < H) lips.push(L((Y*W+X)*4)); }
+  }
+  if (!px.length && S) for (let y = 0; y < H; y += 4) for (let q = 0; q < W; q += 4) if (segAt(q/W, y/H) > .8) { const i = (y*W+q)*4; px.push([d[i]/255, d[i+1]/255, d[i+2]/255]); }
+  if (px.length) { px.sort((a, b) => (a[0]+a[1]+a[2])-(b[0]+b[1]+b[2])); const m = px.slice(px.length*.3|0, Math.ceil(px.length*.8)); sd = [0, 1, 2].map(i => m.reduce((s, p) => s+p[i], 0)/m.length); }
+  lips.sort((a, b) => a-b);
+  const blank = Shape.mk(4, 4); blank.getContext('2d').fillRect(0, 0, 4, 4);
+  // tâm đèn: giữa các khuôn mặt; tầm chiếu theo cỡ mặt (tính theo bề ngang ảnh)
+  let flash = [.5, .4, .75];
+  if (faces.length) { const m = i => faces.reduce((t, f) => t+avg(f, i), 0)/faces.length, big = Math.max(...faces.map(f => Shape.frame(f, W, H).fw))/W; flash = [m(0), m(1), Math.min(1.6, Math.max(.6, big*4.5))]; }
+  return { seg: seg || blank, info: { flash, skinRef: sd || [.85, .68, .58], lipMean: lips.length ? lips[lips.length>>1] : .45, mean, rough: rn ? rough/rn : .03 } };
+}
+window.Detect = { load, run: safeRun, analyse };
+})();
