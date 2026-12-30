@@ -13,6 +13,8 @@
 <title>Meitan</title>
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='7' fill='%23ff3b68'/%3E%3Cpath d='M12 4l2 6 6 2-6 2-2 6-2-6-6-2 6-2z' fill='white'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preconnect" href="https://storage.googleapis.com" crossorigin>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="collage.css">
 <link rel="stylesheet" href="crop.css">
@@ -69,7 +71,7 @@
         </svg>
         <p class="lead"><span class="wide">Kéo ảnh vào đây</span><span class="small">Chọn ảnh để bắt đầu</span></p>
         <p><span class="wide">hoặc dán bằng Ctrl+V. </span>Nhận cả ảnh HEIC của iPhone.</p>
-        <div class="start"><button type="button" class="primary" id="open2">Chọn ảnh</button><button type="button" id="collage0">Ghép ảnh</button></div>
+        <div class="start"><button type="button" class="primary" id="open2">Chọn ảnh</button><button type="button" id="id0">Ảnh thẻ</button><button type="button" id="collage0">Ghép ảnh</button></div>
         <p class="safe">Ảnh được xử lý ngay trên máy bạn, không tải lên mạng.</p>
       </div>
       <div id="badge" hidden>Ảnh gốc</div>
@@ -90,6 +92,8 @@
 <script src="js/shape.js"></script>
 <script src="js/detect.js"></script>
 <script src="js/erase.js"></script>
+<script src="js/spots.js"></script>
+<script src="js/idphoto.js"></script>
 <script src="js/collage.js"></script>
 <script src="js/crop.js"></script>
 <script src="js/layers.js"></script>

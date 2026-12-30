@@ -368,7 +368,10 @@ function buildContour(faces, states, w, h) {
   return c;
 }
 function buildMakeup(faces, states, w, h) {
-  const tint = mk(w, h), mu = mk(w, h), T = tint.getContext('2d'), M = mu.getContext('2d');
+  // chỉ vẽ và nạp phần quanh các khuôn mặt, nhẹ hơn nhiều so với cả ảnh
+  let X0 = w, Y0 = h, X1 = 0, Y1 = 0; for (const f of faces) { const { P, fw } = frame(f, w, h), m = fw*.35; for (const p of P) { X0 = Math.min(X0, p[0]-m); Y0 = Math.min(Y0, p[1]-m); X1 = Math.max(X1, p[0]+m); Y1 = Math.max(Y1, p[1]+m); } }
+  X0 = Math.max(0, Math.floor(X0)); Y0 = Math.max(0, Math.floor(Y0)); X1 = Math.min(w, Math.ceil(X1)); Y1 = Math.min(h, Math.ceil(Y1)); if (X1 <= X0 || Y1 <= Y0) { X0 = Y0 = 0; X1 = Y1 = 1; }
+  const tint = mk(X1-X0, Y1-Y0), mu = mk(X1-X0, Y1-Y0), T = tint.getContext('2d'), M = mu.getContext('2d'); tint.at = mu.at = [X0, Y0, Math.round(w), Math.round(h)]; T.translate(-X0, -Y0); M.translate(-X0, -Y0);
   for (const c of [T, M]) c.lineCap = c.lineJoin = 'round';
   faces.forEach((f, i) => {
     const s = states[i], { P, u, v, fw } = frame(f, w, h), mw = Math.max(dist(P[61], P[291]), fw*.25), px = Math.max(1, Math.max(w, h)/1600);
@@ -389,5 +392,5 @@ function buildMakeup(faces, states, w, h) {
   });
   return [tint, mu, buildNeck(faces, states, w, h)];
 }
-window.Shape = { EK:EK.filter(k => k !== 'chinSharp'), edgeField, distField, faceOps, bodyOps, stretch, buildMasks, buildMakeup, buildContour, CONTOUR, frame, dist, mid, mk, LIP_OUT, LIP_IN, OVAL };
+window.Shape = { BOX:true, EK:EK.filter(k => k !== 'chinSharp'), edgeField, distField, faceOps, bodyOps, stretch, buildMasks, buildMakeup, buildContour, CONTOUR, frame, dist, mid, mk, LIP_OUT, LIP_IN, OVAL };
 })();

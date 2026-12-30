@@ -20,7 +20,8 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const turn = (x, y, a) => { const c = Math.cos(a), s = Math.sin(a); return [x * c - y * s, x * s + y * c]; };
 
 let isOpen = false;
-function open({ image, ratio = 'free' } = {}) {
+/* rect: khung đặt sẵn { cx, cy, w, h, t } theo điểm ảnh gốc và độ nghiêng; lock: giữ nguyên tỉ lệ, ẩn nút đổi */
+function open({ image, ratio = 'free', rect = null, title = 'Cắt xoay', lock = false } = {}) {
   if (isOpen || !image || !image.width || !image.height) return Promise.resolve(null);
   isOpen = true;
   return new Promise(resolve => {
@@ -47,7 +48,7 @@ function open({ image, ratio = 'free' } = {}) {
   const fromBase = () => { const b = S.base, [x, y] = turn(b.x, b.y, S.t * RAD); S.c = cover({ x, y, w: b.w, h: b.h }); };
   /* khung lớn nhất theo tỉ lệ r, giữ tâm gần chỗ đang xem */
   const largest = r => { const m = W + H; S.c = cover({ x: S.c.x, y: S.c.y, w: r > 1 ? m : m * r, h: r > 1 ? m / r : m }); rebase(); };
-  const start = () => { S = { rot: 0, fx: 1, fy: 1, t: 0, ratio: parse(ratio), c: { x: 0, y: 0, w: W, h: H } }; const r = ratioOf(S.ratio); if (r) largest(r); rebase(); };
+  const start = () => { S = { rot: 0, fx: 1, fy: 1, t: 0, ratio: parse(ratio), c: { x: 0, y: 0, w: W, h: H } }; if (rect) { S.t = rect.t; S.base = { x: rect.cx - W / 2, y: rect.cy - H / 2, w: rect.w, h: rect.h }; return fromBase(); } const r = ratioOf(S.ratio); if (r) largest(r); rebase(); };
   const outRect = () => {
     const [ow, oh] = oriented(), c = S.c;
     if (S.t) return { w: Math.max(1, Math.floor(c.w + EPS)), h: Math.max(1, Math.floor(c.h + EPS)) };
@@ -70,6 +71,7 @@ function open({ image, ratio = 'free' } = {}) {
     <div class="cr-toast" role="status" hidden></div>`;
   const $ = s => root.querySelector(s), stage = $('.cr-stage'), canvas = $('canvas'), ctx = canvas.getContext('2d'), slider = $('#crAngle'), zero = $('[data-a=zero]'), size = $('.cr-size'), hs = HANDLES.map(h => $(`[data-h=${h[0]}]`)), chips = [...root.querySelectorAll('[data-r]')];
   const peers = [...document.body.children].filter(e => !e.inert); peers.forEach(e => { e.inert = true; });
+  if (lock) { $('.cr-ratios').hidden = $('[data-a=turn]').hidden = true; } $('#crTitle').textContent = title;
   document.body.append(root);
 
   /* bản thu nhỏ để kéo mượt; thu từng nửa cho khỏi răng cưa */

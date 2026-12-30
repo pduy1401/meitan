@@ -423,7 +423,7 @@ function open({ view, items: given, tool } = {}) {
   on(area, 'input', seat); if (vv) { on(vv, 'resize', seat); on(vv, 'scroll', seat); }
 
   /* ---------- Cử chỉ trên ảnh ---------- */
-  const pts = new Map(); let G = null, tap = null, wheelT = 0, ringT = 0;
+  const pts = new Map(); let G = null, tap = null, wheelT = 0, ringT = 0, pickT = 0;
   const pos = e => { const b = stage.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
   const pair = () => { const [a, b] = [...pts.values()]; return { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, d: Math.max(16, Math.hypot(a[0] - b[0], a[1] - b[1])), a: Math.atan2(b[1] - a[1], b[0] - a[0]) }; };
   const inBox = (it, p, m) => { const [cx, cy] = scr(it.x, it.y), a = -(it.r || 0), dx = p[0] - cx, dy = p[1] - cy, x = dx * Math.cos(a) - dy * Math.sin(a), y = dx * Math.sin(a) + dy * Math.cos(a), h = half(it).map(v => Math.max(m, v * unit())); return Math.abs(x) <= h[0] && Math.abs(y) <= h[1]; };
@@ -503,7 +503,7 @@ function open({ view, items: given, tool } = {}) {
 
   /* ---------- Nút, thanh kéo ---------- */
   function close(result) {
-    off.abort(); ro.disconnect(); cancelAnimationFrame(raf); [toastT, wheelT, ringT].forEach(clearTimeout); for (const c of [base, pre, comp, canvas, veil, film]) if (c) c.width = c.height = 0;
+    off.abort(); ro.disconnect(); cancelAnimationFrame(raf); [toastT, wheelT, ringT, pickT].forEach(clearTimeout); for (const c of [base, pre, comp, canvas, veil, film]) if (c) c.width = c.height = 0;
     root.remove(); peers.forEach(e => { e.inert = false; }); isOpen = false; if (back && back.focus && document.contains(back)) back.focus({ preventScroll: true }); resolve(result);
   }
   /* bỏ khi đã có thay đổi: phải bấm hai lần, kẻo lỡ tay mất hết */
@@ -529,7 +529,7 @@ function open({ view, items: given, tool } = {}) {
     if (s.type === 'color') { put(f, s.value); return; }
     const [, a, b] = SL[f]; put(f, r5(a + (b - a) * s.value / 100)); level(s); if (brushing() && f !== 'hb') { ringAt([sw / 2, sh / 2]); clearTimeout(ringT); ringT = setTimeout(() => { if (!pts.size) brush.hidden = true; }, 700); }
   });
-  on(root, 'change', e => { if (e.target.dataset.f) { if (brushing()) ui(); else commit(); } });
+  on(root, 'change', e => { const t = e.target; if (!t.dataset.f) return; if (brushing()) ui(); else if (t.type === 'color' && window.App && App.IOS) { clearTimeout(pickT); pickT = setTimeout(commit, 400); } else commit(); }); // iPhone báo change liên tục khi bảng màu còn mở
 
   /* ---------- Bàn phím; chặn phím tắt, dán và thả ảnh của trang bên dưới ---------- */
   on(window, 'keydown', e => {

@@ -178,7 +178,8 @@ vec2 chroma(vec3 c){ float l=lum(c); return vec2(c.r-l,c.b-l)/(l+.12); }
 float satOf(vec3 c){ float a=max(c.r,max(c.g,c.b)), b=min(c.r,min(c.g,c.b)); return (a-b)/max(a,.02); }
 // nhuộm tóc: kéo sáng theo đường cong để giữ từng sợi, rồi lấy màu theo độ sáng
 vec3 dye(vec3 c,float lodK){
-  float h=matte(uHair,0,uv,lodK)*smoothstep(.1,.5,max(texture(uSeg,uv).g,texture(uSeg,uv).b)); if(h<.004) return c;
+  float h=smoothstep(.1,.5,max(texture(uSeg,uv).g,texture(uSeg,uv).b)); if(h<.004) return c; // ngoài người: khỏi tách tóc
+  h*=matte(uHair,0,uv,lodK); if(h<.004) return c;
   // nền lộ giữa các lọn: sáng hơn tóc và khác sắc thì bỏ qua
   float hq=texture(uHair,uv).g, H=hq>.02?hq:uHairLum; h*=1.-smoothstep(.1,.45,texture(uM1,uv).r)*(1.-smoothstep(.5,.9,texture(uHair,uv).r)); // mỗi người một độ sáng tóc; chừa mày, mắt
   h*=1.-smoothstep(H*1.6+.08,H*2.+.25,lum(c))*smoothstep(.06,.16,distance(chroma(c),chroma(mF)));
@@ -311,8 +312,8 @@ uniform float bright,contrast,high,shadow,satur,vib,temp,tint,fade,sharp,vignett
 vec2 warp(vec2 p,int from,int to){
   vec2 q=p;
   for(int i=from;i<to;i++){
-    vec4 a=texelFetch(uOps,ivec2(0,i),0), b=texelFetch(uOps,ivec2(1,i),0), e=texelFetch(uOps,ivec2(2,i),0);
-    vec2 d=q-a.xy; vec2 l=vec2(d.x*b.x+d.y*b.y, -d.x*b.y+d.y*b.x);
+    vec4 a=texelFetch(uOps,ivec2(0,i),0); vec2 d=q-a.xy; float far=max(a.z,a.w); if(dot(d,d)>=far*far) continue;
+    vec4 b=texelFetch(uOps,ivec2(1,i),0), e=texelFetch(uOps,ivec2(2,i),0); vec2 l=vec2(d.x*b.x+d.y*b.y, -d.x*b.y+d.y*b.x);
     vec2 n=l/a.zw; float t=dot(n,n); if(t>=1.) continue;
     float w=(1.-t)*(1.-t); vec2 m=(l*e.xy-e.zw)*w;
     q += vec2(m.x*b.x-m.y*b.y, m.x*b.y+m.y*b.x);
@@ -386,7 +387,7 @@ const MAX_OPS = 1024, LUT_N = 25;
 class Engine {
   constructor(canvas) {
     this.canvas = canvas;
-    const gl = this.gl = canvas.getContext('webgl2', { preserveDrawingBuffer: true, antialias: false, alpha: false });
+    const gl = this.gl = canvas.getContext('webgl2', { preserveDrawingBuffer: true, antialias: false, alpha: false, depth: false });
     if (!gl) throw new Error('Trình duyệt này chưa chạy được bộ xử lý ảnh. Hãy cập nhật điện thoại hoặc trình duyệt rồi mở lại.');
     this.half = this._half();
     this.maxTex = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), ...gl.getParameter(gl.MAX_VIEWPORT_DIMS), 16384);
@@ -394,7 +395,7 @@ class Engine {
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,3,-1,-1,3]), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     // ba bộ của khung cảnh chỉ dịch khi dùng tới, để điện thoại mở nhanh hơn
-    this.prog = {}; for (const k of ['stat','blur','ab','retouch','final']) this.prog[k] = this._program(FS[k]);
+    this.prog = {}; this.wait = {}; gl.getExtension('KHR_parallel_shader_compile'); const first = ['stat','blur','ab','retouch','final']; this.warm(first); for (const k of first) this.prog[k] = this._program(k);
     this.tex = {};
     this.opsData = new Float32Array(MAX_OPS * 12);
     this.hasField = false; this.hasLut = false;
@@ -410,15 +411,14 @@ class Engine {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(f); gl.deleteTexture(t); return ok;
   }
   _errors() { let e = 0; for (let i = 0, x; i < 8 && (x = this.gl.getError()); i++) e = e || x; return e; }
-  _program(fs) {
-    const gl = this.gl, p = gl.createProgram();
-    for (const [t, s] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, fs]]) {
-      const sh = gl.createShader(t); gl.shaderSource(sh, s); gl.compileShader(sh);
-      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
-      gl.attachShader(p, sh);
-    }
-    gl.bindAttribLocation(p, 0, 'p'); gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  /* giao cho máy dịch trước mà không chờ kết quả; tới lúc dùng mới hỏi */
+  warm(L) {
+    const gl = this.gl; for (const k of L) { if (this.prog[k] || this.wait[k] || gl.isContextLost()) continue; const p = gl.createProgram(), S = [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS[k]]].map(([t, s]) => { const sh = gl.createShader(t); gl.shaderSource(sh, s); gl.compileShader(sh); gl.attachShader(p, sh); return sh; });
+      gl.bindAttribLocation(p, 0, 'p'); gl.linkProgram(p); this.wait[k] = { p, S }; }
+  }
+  _program(k) {
+    this.warm([k]); const gl = this.gl, { p, S } = this.wait[k]; delete this.wait[k];
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(S.map(s => gl.getShaderInfoLog(s) || '').join('')+gl.getProgramInfoLog(p) || 'webgl'); for (const s of S) gl.deleteShader(s);
     const u = {}, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
     for (let i = 0; i < n; i++) { const a = gl.getActiveUniform(p, i); u[a.name.replace('[0]', '')] = gl.getUniformLocation(p, a.name); }
     return { p, u };
@@ -434,7 +434,9 @@ class Engine {
     const t = this.tex[name] || (this.tex[name] = gl.createTexture());
     gl.bindTexture(gl.TEXTURE_2D, t);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, premult);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, img);
+    const at = img.at, box = at ? [...at, img.width, img.height].join() : ''; // at: ảnh chỉ là một ô của texture lớn, phần còn lại trong suốt
+    if (at) { if (t.box !== box) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, at[2], at[3], 0, gl.RGBA, gl.UNSIGNED_BYTE, null); gl.texSubImage2D(gl.TEXTURE_2D, 0, at[0], at[1], gl.RGBA, gl.UNSIGNED_BYTE, img); }
+    else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, img); t.box = box;
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     if (mip) gl.generateMipmap(gl.TEXTURE_2D);
     this._params(gl.TEXTURE_2D, mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR, gl.LINEAR);
@@ -453,7 +455,7 @@ class Engine {
     return this['f_' + name] = { t, f, w, h };
   }
   _pass(prog, target, w, h, textures, set) {
-    const gl = this.gl, { p, u } = this.prog[prog] || (this.prog[prog] = this._program(FS[prog]));
+    const gl = this.gl, { p, u } = this.prog[prog] || (this.prog[prog] = this._program(prog));
     gl.useProgram(p); gl.bindFramebuffer(gl.FRAMEBUFFER, target); if (target) gl.viewport(0, 0, w, h); else gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
     gl.uniform1f(u.uFlip, target ? 0 : 1);
     let i = 0;
@@ -462,7 +464,10 @@ class Engine {
       if (u[n]) gl.uniform1i(u[n], i); i++;
     }
     if (set) set(u, gl);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    // ảnh lớn: vẽ từng dải, mỗi lệnh ngắn thôi để card của điện thoại không bị hệ thống ngắt
+    const W = target ? w : gl.drawingBufferWidth, H = target ? h : gl.drawingBufferHeight, n = Math.ceil(W*H/2.5e6);
+    if (n < 2) gl.drawArrays(gl.TRIANGLES, 0, 3);
+    else { gl.enable(gl.SCISSOR_TEST); for (let j = 0, y = 0; j < n; j++) { const y1 = Math.round(H*(j+1)/n); gl.scissor(0, y, W, y1-y); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.flush(); y = y1; } gl.disable(gl.SCISSOR_TEST); }
   }
 
   setSource(img, w, h, blurPx) {
@@ -470,9 +475,9 @@ class Engine {
     if (Math.max(w, h) > this.maxTex) throw new Error('Ảnh quá lớn so với bộ nhớ đồ hoạ của máy.');
     this.w = w; this.h = h; this.blurPx = Math.max(1, blurPx);
     this._image('src', img, { mip: true });
-    const k = Math.min(1, 4 / Math.max(1, blurPx)), sw = Math.max(8, Math.round(w * k)), sh = Math.max(8, Math.round(h * k));
+    const k = Math.min(1, 4 / Math.max(1, blurPx), this.lean ? 1600 / Math.max(w, h) : 1), sw = Math.max(8, Math.round(w * k)), sh = Math.max(8, Math.round(h * k));
     const A = this._fbo('a', sw, sh, true), M = this._fbo('mean', sw, sh, true), B = this._fbo('b', sw, sh, true), AB = this._fbo('ab', sw, sh, true);
-    const st = Math.min(1, blurPx/4);
+    const st = Math.min(1, blurPx*k/4);
     const blur = (from, tmp, to) => {
       this._pass('blur', tmp.f, sw, sh, [['uSrc', from.t]], (u, gl) => gl.uniform2f(u.uDir, st / sw, 0));
       this._pass('blur', to.f, sw, sh, [['uSrc', tmp.t]], (u, gl) => gl.uniform2f(u.uDir, 0, st / sh));
@@ -516,13 +521,13 @@ class Engine {
           for (const k in RETOUCH_KEYS) gl.uniform1f(u[RETOUCH_KEYS[k]], skin[k] || 0);
           if (X) { for (const k of X_KEYS) gl.uniform1f(u[k], skin[k] || 0); if (!hairOn) gl.uniform1f(u.hair, 0); gl.uniform1f(u.uCt, this.hasCt ? 1 : 0); gl.uniform1f(u.uHairLum, this.info.hairLum || .15); gl.uniform3f(u.uHairC, ...rgb(skin.hairColor || '#6b4230')); }
         });
-      this.lastSkin = key; this.dirty = false; this.lastBg = this.lastBlur = '';
+      this.lastSkin = key; this.dirty = false; this.lastBg = this.lastBlur = this.lastPre = '';
     }
     if (bg) {
       // làm nhoè ở cỡ cố định nên bản lưu giống hệt bản xem trước
-      const q = 1000/Math.max(this.w, this.h), bw = Math.max(8, Math.round(this.w*q)), bh = Math.max(8, Math.round(this.h*q));
+      const q = (this.fast ? 500 : 1000)/Math.max(this.w, this.h), bw = Math.max(8, Math.round(this.w*q)), bh = Math.max(8, Math.round(this.h*q));
       const A = this._fbo('bgA', bw, bh, true), B = this._fbo('bgB', bw, bh, true), D = out = this._fbo('dof', this.w, this.h, false), 
-        keyOf = L => JSON.stringify([L.map(x => skin[x] ?? null), swap && skin.bgNew === 6 ? [warp.ys, warp.yo] : 0]), k = keyOf([...BG_KEYS,...BLUR_KEYS,'scKind','bgEdge']), kb = keyOf(BLUR_KEYS);
+        keyOf = L => JSON.stringify([L.map(x => skin[x] ?? null), swap && skin.bgNew === 6 ? [warp.ys, warp.yo] : 0, bw]), k = keyOf([...BG_KEYS,...BLUR_KEYS,'scKind','bgEdge']), kb = keyOf(BLUR_KEYS), kp = keyOf(BLUR_KEYS.slice(1));
       if (k !== this.lastBg) {
         const set = u => { gl.uniform2f(u.uSegPx, ...this.segPx); gl.uniform2f(u.uOutPx, 1/bw, 1/bh); const rg = swap ? 0 : skin.bgRegion || 0, fc = (rg && this.info.flash) || this.info.focus || [.5, .5]; gl.uniform2f(u.uFocus, rg && skin.bgX != null ? skin.bgX : fc[0], rg && skin.bgY != null ? skin.bgY : fc[1]); gl.uniform1f(u.uPeople, this.info.people && !rg ? 1 : 0); gl.uniform1i(u.uBand, rg === 2 ? 1 : 0); gl.uniform1f(u.uSize, rg ? .08+.62*(skin.bgSize ?? .45) : .4); gl.uniform1f(u.uGround, rg || swap ? 0 : this.info.ground || 0); gl.uniform1f(u.uAspect, this.h/this.w);
           const G = GRAD[skin.bgNew-2], ph = skin.bgNew === 6 && this.photo, a = ph ? this.w/warp.yo[5]/(ph.width/ph.height) : 1; gl.uniform1fv(u.uKs, warp.ys.map(y => y/this.h)); gl.uniform1fv(u.uKo, warp.yo.map(y => y/warp.yo[5]));
@@ -531,8 +536,9 @@ class Engine {
           if (!skin.bgShape || !this.half) gl.uniform1f(u.bgHl, 0); else if (skin.bgShape === 7 || skin.bgShape === 9) gl.uniform1f(u.bgHl, (skin.bgHl || 0)*.1); };
         const N = ['uNew', this._lazy('photo', swap && skin.bgNew === 6 ? this.photo : null, true)];
         if (skin.bgBlur > 0 && kb !== this.lastBlur) {
+          if (kp !== this.lastPre) {
           this._pass('bgpre', A.f, bw, bh, [['uSrc', T.src], ['uSeg', T.seg], ['uRet', R.t], N], set);
-          gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, A.t); gl.generateMipmap(gl.TEXTURE_2D); this._params(gl.TEXTURE_2D, gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR);
+          gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, A.t); gl.generateMipmap(gl.TEXTURE_2D); this._params(gl.TEXTURE_2D, gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR); this.lastPre = kp; }
           this._pass('bokeh', B.f, bw, bh, [['uSrc', A.t], ['uRet', R.t]], set); this.lastBlur = kb;
         }
         this._pass('bgmix', D.f, this.w, this.h, [['uSrc', T.src], ['uSeg', T.seg], ['uRet', R.t], ['uBg', B.t], N], set); this.lastBg = k;
@@ -560,7 +566,7 @@ class Engine {
         for (const k of COLOR_KEYS) gl.uniform1f(u[k], color[k] || 0);
         gl.uniform1f(u.uLutAmt, this.hasLut ? lutAmt : 0);
       });
-    const e = this.err = this._errors(); if (e) console.error('WebGL error', e);
+    const e = this.err = this.strict ? this._errors() : 0; if (e) console.error('WebGL error', e);
   }
   /* iPhone giới hạn tổng bộ nhớ canvas nên trả lại ngay */
   dispose() { const x = this.gl.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); this.canvas.width = this.canvas.height = 1; }

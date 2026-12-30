@@ -2,17 +2,23 @@
 (function () {
 'use strict';
 const CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21', M = 'https://storage.googleapis.com/mediapipe-models/';
-let ready;
+let ready, off, used = false, runs = 0, idle;
+/* Safari 16 có OffscreenCanvas nhưng không có WebGL trong đó, mà thư viện lại chọn nhầm khi app chạy từ màn hình chính: tự đưa canvas cho nó */
+const board = () => { if (off == null) { off = false; try { const g = new OffscreenCanvas(1, 1).getContext('webgl2'); off = !!g; g.getExtension('WEBGL_lose_context').loseContext(); } catch {} } return off ? new OffscreenCanvas(1, 1) : document.createElement('canvas'); };
+/* điện thoại: ba mô hình chiếm chừng 270 MB nên trả lại khi lưu, khi ghép ảnh hoặc khi rảnh; mất mạng thì giữ vì có thể không tải lại được */
+const close = o => o && o.then(D => { for (const k in D) { const c = D[k].board; try { D[k].close(); } catch {} try { c.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext(); } catch {} } }, () => {});
+function free() { clearTimeout(idle); if (!used || runs || !(navigator.maxTouchPoints > 1) || !navigator.onLine) return; const o = ready; ready = null; close(o); }
+const rest = () => { clearTimeout(idle); if (used && !runs) idle = setTimeout(free, 20000); };
 function load() {
   return ready || (ready = (async () => {
     const V = await import(CDN + '/vision_bundle.mjs'), fs = await V.FilesetResolver.forVisionTasks(CDN + '/wasm');
-    const base = path => ({ baseOptions: { modelAssetPath: M + path, delegate: 'CPU' }, runningMode: 'IMAGE' });
+    const base = path => ({ baseOptions: { modelAssetPath: M + path, delegate: 'CPU' }, runningMode: 'IMAGE', canvas: board() }), make = async (T, o) => { const t = await T.createFromOptions(fs, o); t.board = o.canvas; return t; };
     const [face, pose, seg] = await Promise.all([
-      V.FaceLandmarker.createFromOptions(fs, { ...base('face_landmarker/face_landmarker/float16/1/face_landmarker.task'), numFaces: 8, minFaceDetectionConfidence: .4, minFacePresenceConfidence: .4 }),
-      V.PoseLandmarker.createFromOptions(fs, { ...base('pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task'), numPoses: 4 }),
-      V.ImageSegmenter.createFromOptions(fs, { ...base('image_segmenter/selfie_multiclass_256x256/float32/1/selfie_multiclass_256x256.tflite'), outputConfidenceMasks: true, outputCategoryMask: false }),
+      make(V.FaceLandmarker, { ...base('face_landmarker/face_landmarker/float16/1/face_landmarker.task'), numFaces: 8, minFaceDetectionConfidence: .4, minFacePresenceConfidence: .4 }),
+      make(V.PoseLandmarker, { ...base('pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task'), numPoses: 4 }),
+      make(V.ImageSegmenter, { ...base('image_segmenter/selfie_multiclass_256x256/float32/1/selfie_multiclass_256x256.tflite'), outputConfidenceMasks: true, outputCategoryMask: false }),
     ]);
-    return { face, pose, seg };
+    rest(); return { face, pose, seg };
   })().catch(e => { ready = null; throw e; }));
 }
 const avg = (f, i) => f.reduce((s, p) => s + p[i], 0) / f.length;
@@ -58,8 +64,10 @@ async function run(src) {
 
 /* bộ nhận diện hỏng giữa chừng thì bỏ đi, lần mở ảnh sau dựng lại từ đầu */
 async function safeRun(src) {
+  used = true; runs++; clearTimeout(idle);
   try { return await run(src); }
-  catch (e) { const old = ready; ready = null; if (old) old.then(D => { for (const k in D) try { D[k].close(); } catch {} }, () => {}); throw e; }
+  catch (e) { const old = ready; ready = null; close(old); throw e; }
+  finally { runs--; rest(); }
 }
 
 /* mặt nạ người chỉ giữ phần dính với mặt/thân đã nhận diện, bỏ tượng hay hình người ở nền */
@@ -129,5 +137,5 @@ function analyse(src, faces, seg) {
   if (faces.length) { const m = i => faces.reduce((t, f) => t+avg(f, i), 0)/faces.length, big = Math.max(...faces.map(f => Shape.frame(f, W, H).fw))/W; flash = [m(0), m(1), Math.min(1.6, Math.max(.6, big*4.5))]; }
   return { seg: seg || blank, info: { flash, skinRef: sd || [.85, .68, .58], lipMean: lips.length ? lips[lips.length>>1] : .45, mean, rough: rn ? rough/rn : .03 } };
 }
-window.Detect = { load, run: safeRun, analyse, hairOf };
+window.Detect = { load, free, run: safeRun, analyse, hairOf };
 })();

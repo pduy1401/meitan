@@ -49,8 +49,17 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
 #stage.drop::after{content:"Thả ảnh để mở";position:absolute;inset:12px;display:grid;place-items:center;border:2px dashed var(--accent);border-radius:20px;background:#000d;font-size:22px;font-weight:600;z-index:5;pointer-events:none}
 #stage.brushing{cursor:crosshair}
 #view,#deco,#mark{position:absolute;left:0;top:0;transform-origin:0 0}
-#deco{pointer-events:none}
-#mark{opacity:.5;pointer-events:none}
+#deco,#split{pointer-events:none}
+#split{position:absolute;left:0;top:0;transform-origin:0 0}
+/* vạch so sánh: vùng chạm 44px, vạch 2px, núm ở giữa */
+.cut{pointer-events:none;position:absolute;top:0;bottom:0;width:44px;margin-left:-22px;z-index:2;cursor:ew-resize;touch-action:none;display:flex;justify-content:center}
+.cut::before{content:"";width:2px;background:#fff;box-shadow:0 0 4px #000a}
+.cut i{pointer-events:auto;touch-action:none;position:absolute;top:calc(50% - 40px);left:5px;width:34px;height:34px;border-radius:50%;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 7l-5 5 5 5M15 7l5 5-5 5'/%3E%3C/svg%3E") center/20px no-repeat;box-shadow:0 1px 6px #000a}
+.cut i::after{content:"";position:absolute;inset:-5px}
+.cut b{position:absolute;top:12px;right:30px;background:#000b;border-radius:99px;padding:3px 11px;font-size:12px;font-weight:600}.cut b:last-child{right:auto;left:30px}
+#mark{opacity:.5;pointer-events:none}#mark.real{opacity:1}
+#srcmark{position:absolute;transform:translate(-50%,-50%);border:2px dashed #fff;border-radius:50%;box-shadow:0 0 0 1px #0008,inset 0 0 0 1px #0008;pointer-events:none;z-index:1}
+#srcmark::after{content:"";position:absolute;left:calc(50% - 2px);top:calc(50% - 2px);width:4px;height:4px;border-radius:50%;background:var(--accent)}
 #cursor{position:absolute;border:2px solid #fff;outline:1px solid #0009;border-radius:50%;transform:translate(-50%,-50%);pointer-events:none}
 .zone{position:absolute;left:0;right:0;height:44px;margin-top:-22px;cursor:ns-resize;touch-action:none;z-index:2}
 .zone::before{content:"";position:absolute;left:0;right:0;top:21px;border-top:2px dashed var(--accent)}
@@ -75,7 +84,9 @@ body:has(#view[hidden]) :is(.tools,#open,.mid,.save){display:none}
 .zoom button{min-width:44px;padding:0 4px;font-size:13px;font-variant-numeric:tabular-nums}
 #zin,#zout{font-size:20px;font-weight:400}
 #eye{display:flex;align-items:center;gap:8px;background:#000a;padding:0 18px 0 14px}
-#eye svg{width:22px;height:22px}
+#eye svg,#cmp svg{width:22px;height:22px}
+.duo{display:flex;gap:8px}
+#cmp{width:44px;padding:0;display:grid;place-items:center;background:#000a}#cmp[aria-pressed=true]{background:#fff;color:#000}
 #eye .slash{opacity:0}#eye[aria-pressed=true]{background:#fff;color:#000}#eye[aria-pressed=true] .slash{opacity:1}
 
 /* dải công cụ chính */
@@ -130,6 +141,17 @@ input[type=range]::-moz-range-thumb{width:var(--thumb);height:var(--thumb);borde
 .preset[aria-pressed=true]{color:var(--accent);font-weight:600}
 .preset[aria-pressed=true] canvas{box-shadow:0 0 0 2px #000,0 0 0 4px var(--accent)}
 [data-tab=preset] .strip{min-height:126px}
+
+.star{flex:none;background:none}.star svg{width:24px;height:24px}.star[aria-pressed=true]{color:var(--accent)}.star[aria-pressed=true] svg{fill:currentColor}
+.preset{position:relative}
+.preset.fav::after{content:"";position:absolute;top:5px;right:5px;width:18px;height:18px;border-radius:50%;background:#000a url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23fff'%3E%3Cpath d='M12 3.500l2.600 5.400 5.900.8-4.300 4.100 1.100 5.900-5.300-2.900-5.300 2.900 1.100-5.900L3.500 9.700l5.900-.8z'/%3E%3C/svg%3E") center/12px no-repeat}
+/* tờ in ảnh thẻ */
+.ids{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;gap:12px;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));background:var(--bg);touch-action:none}
+.ids-view{flex:1;min-height:0;display:grid;place-items:center}
+.ids img{max-width:100%;max-height:100%;min-height:0;object-fit:contain;position:absolute}
+.ids-view{position:relative}
+.ids p{margin:0;text-align:center;color:var(--soft);font-size:13px;text-wrap:balance}
+.ids-foot{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}.ids-foot button{min-width:min(150px,45%)}.ids-foot button:nth-last-child(3),.ids-foot button:nth-last-child(3)~button{min-width:min(150px,30%)}
 
 .foot{display:flex;align-items:center;gap:6px;max-width:var(--wide);margin:0 auto;padding:0 8px}
 [data-tab=preset] .foot{max-width:1600px}
@@ -209,5 +231,5 @@ input[type=range]::-moz-range-thumb{width:var(--thumb);height:var(--thumb);borde
 }
 @media (prefers-reduced-motion:no-preference){button{transition:background-color .15s,color .15s}}
 @media (forced-colors:active){[aria-pressed=true],[aria-selected=true]{outline:2px solid Highlight}}
-/* máy tính: 19 nút vừa một hàng */
+/* máy tính: 20 nút vừa một hàng */
 @media (min-width:1200px){#tabs{gap:2px}#tabs button{flex:0 1 84px;min-width:0;padding-inline:0}}

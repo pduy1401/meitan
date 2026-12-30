@@ -1,7 +1,7 @@
 /* Ghép ảnh: mẫu lưới và dải ảnh dài. Dùng: Collage.open({ current }) với current là hàm async trả ImageBitmap/canvas hoặc null */
 (function () {
 'use strict';
-const MAX = 12, PROXY = 2048, ZMAX = 5, TOUCH = matchMedia('(pointer:coarse)').matches;
+const MAX = 12, ZMAX = 5, TOUCH = matchMedia('(pointer:coarse)').matches, PROXY = TOUCH ? 1280 : 2048; // điện thoại giữ bản xem trước nhỏ cho nhẹ, lúc lưu đọc lại từ tệp
 const RATIOS = ['4:5', '3:4', '1:1', '4:3', '2:3', '3:2', '9:16', '16:9'];
 const COLORS = [['#ffffff', 'Trắng'], ['#000000', 'Đen'], ['#f3ece2', 'Kem'], ['#d9d9de', 'Xám nhạt'], ['#55555c', 'Xám đậm'], ['#ffd6de', 'Hồng nhạt'], ['#ff3b68', 'Hồng đậm'], ['#ffe08a', 'Vàng'], ['#cfe8d5', 'Xanh lá nhạt'], ['#cfe0f5', 'Xanh trời'], ['#1f2c4d', 'Xanh đêm'], ['#d9cdf0', 'Tím nhạt']];
 
@@ -82,6 +82,7 @@ function open({ current } = {}) {
     <div class="cg-busy" role="status" hidden></div><div class="cg-toast" role="status" hidden></div>
     <input type="file" accept="image/*,.heic,.heif" multiple hidden>`, { role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'cgTitle' });
   const $ = s => root.querySelector(s), stage = $('.cg-stage'), paper = $('.cg-paper'), canvas = $('canvas'), cellsEl = $('.cg-cells'), ctxEl = $('.cg-ctx'), body = $('.cg-body'), menu = $('.cg-menu'), file = $('input[type=file]'), saveBtn = $('.cg-save');
+  if (/iP(hone|ad|od).* OS 16_/.test(navigator.userAgent)) file.accept = 'image/*';
   const hiddenPeers = [...document.body.children].filter(e => !e.inert); hiddenPeers.forEach(e => { e.inert = true; });
   document.body.append(root);
 
@@ -105,11 +106,11 @@ function open({ current } = {}) {
     }
     return g;
   }
-  /* cỡ tệp lưu: mẫu lưới theo cạnh dài, dải ảnh theo bề ngang rồi chặn 16000 px và 60 MP */
+  /* cỡ tệp lưu: mẫu lưới theo cạnh dài, dải ảnh theo bề ngang rồi chặn 16000 px và 60 MP (điện thoại 16,7 MP, iPhone không vẽ được canvas lớn hơn) */
   function outSize(four) {
     const g = geometry(), grid = S.mode === 'grid';
     let s = grid ? (four ? 3840 : 1920) / 1000 : (four ? 2160 : 1080) / 1000;
-    if (!grid) s = Math.min(s, 16000 / Math.max(g.W, g.H), Math.sqrt(60e6 / (g.W * g.H)));
+    if (!grid) s = Math.min(s, 16000 / Math.max(g.W, g.H), Math.sqrt((TOUCH ? 16.7e6 : 60e6) / (g.W * g.H)));
     const fit = grid ? Math.round : Math.floor; return { g, s, w: Math.max(1, fit(g.W * s + 1e-6)), h: Math.max(1, fit(g.H * s + 1e-6)) };
   }
 
@@ -253,7 +254,7 @@ function open({ current } = {}) {
   function showMenu(show) {
     menu.hidden = !show; saveBtn.setAttribute('aria-expanded', show); if (!show) return; $('.cg-toast').hidden = true; menu.innerHTML = '';
     // bảng chia sẻ của nhiều máy Android không có mục lưu ảnh, nên luôn có thêm cách tải tệp về
-    for (const dl of canShare(new File(['a'], 'a.jpg', { type: 'image/jpeg' })) ? [false, true] : [false]) {
+    for (const dl of !(window.App && App.IOS) && canShare(new File(['a'], 'a.jpg', { type: 'image/jpeg' })) ? [false, true] : [false]) {
       menu.append(el('b', '', dl ? 'Tải tệp về máy' : 'Cỡ ảnh'));
       for (const four of [false, true]) { const o = outSize(four), b = el('button', '', `<span>${four ? '4K, nét nhất' : 'Full HD, tệp nhẹ'}</span><small>${o.w} × ${o.h} px</small>`); b.onclick = () => save(four, dl); menu.append(b); }
     }

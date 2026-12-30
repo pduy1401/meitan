@@ -89,17 +89,17 @@ function reader(cv) {
   return () => { let tx = -1, ty = -1; const c = { d:null, at(X, Y) { const a = X >> 9, b = Y >> 9; if (a !== tx || b !== ty) { tx = a; ty = b; const k = b*4096+a; let d = M.get(k); if (d) M.delete(k); else { d = x.getImageData(a*512, b*512, 512, 512).data; if (M.size >= 32) M.delete(M.keys().next().value); } M.set(k, d); c.d = d; } return ((Y & 511)*512+(X & 511))*4; } }; return c; };
 }
 
-/* full: canvas ảnh gốc cỡ lớn; mask: canvas (alpha > 0 là chỗ cần xoá) phủ cả ảnh; seg: mặt nạ người (kênh G).
+/* cells: số điểm tối đa phải tìm, ít thì nhanh. full: canvas ảnh gốc cỡ lớn; mask: canvas (alpha > 0 là chỗ cần xoá) phủ cả ảnh; seg: mặt nạ người (kênh G).
    Trả về null nếu không có gì để xoá, hoặc { x, y, c, bg, hole }: c là mảnh vá đã cắt sát chỗ đổi, theo toạ độ của full;
    bg: có lấp bằng nền; hole: canvas cỡ seg, trắng ở chỗ nay đã là nền (null nếu không có). */
-async function run(full, mask, seg) {
+async function run(full, mask, seg, cells = CELLS) {
   seed = 7; last = performance.now(); const mw = mask.width, mh = mask.height; let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1, area = 0;
   { const md = mask.getContext('2d').getImageData(0, 0, mw, mh).data; if (due()) await rest(); for (let y = 0; y < mh; y++) for (let x = 0; x < mw; x++) if (md[(y*mw+x)*4+3] > 60) { area++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } }
   if (x1 < 0) return null;
   const F = full.width/mw, G = full.height/mh, m = Math.max(x1-x0, y1-y0, 24)*.9+24;
   const X0 = Math.max(0, Math.floor((x0-m)*F)), Y0 = Math.max(0, Math.floor((y0-m)*G)), X1 = Math.min(full.width, Math.ceil((x1+m)*F)), Y1 = Math.min(full.height, Math.ceil((y1+m)*G)), FW = X1-X0, FH = Y1-Y0;
   // vùng xoá càng rộng thì bản tính càng nhỏ, để số điểm phải tìm không vượt CELLS
-  const k = Math.min(1, WORK/Math.max(FW, FH), Math.sqrt(CELLS/(area*F*G))), w = Math.max(8, Math.round(FW*k)), h = Math.max(8, Math.round(FH*k));
+  const k = Math.min(1, WORK/Math.max(FW, FH), Math.sqrt(cells/(area*F*G))), w = Math.max(8, Math.round(FW*k)), h = Math.max(8, Math.round(FH*k));
   const get = (img, sx, sy, sw, sh) => { const c = Shape.mk(w, h), q = c.getContext('2d', { willReadFrequently:true }); q.imageSmoothingQuality = 'high'; q.drawImage(img, sx, sy, sw, sh, 0, 0, w, h); return q.getImageData(0, 0, w, h).data; };
   if (due()) await rest(); const im = get(full, X0, Y0, FW, FH); if (due()) await rest(); const M = get(mask, X0/F, Y0/G, FW/F, FH/G);
   const L = { w, h, rgb:new Float32Array(w*h*3), hole:new Uint8Array(w*h), ban:new Uint8Array(w*h) }; let n = 0;
