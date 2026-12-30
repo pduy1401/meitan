@@ -1,9 +1,10 @@
 /* Chạy được khi mất mạng. Tệp của app: lấy bản mới trên mạng trước, mất mạng mới dùng bản đã lưu.
    Thư viện và mô hình có số phiên bản cố định: dùng bản đã lưu trước. Ngoài hai loại này không lưu gì. */
 'use strict';
-const V = 'v1', OWN = 'meitan-app-'+V, LIB = 'meitan-lib-'+V, ROOT = new URL('./', self.location).href;
-const FILES = ['', 'style.css', 'collage.css', 'crop.css', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png',
-  ...['engine', 'presets', 'shape', 'detect', 'erase', 'collage', 'crop', 'app', 'ui'].map(n => `js/${n}.js`)];
+// đổi tệp của app thì tăng OWN; LIB chỉ tăng khi đổi thư viện, để máy khỏi tải lại mô hình
+const OWN = 'meitan-app-v3', LIB = 'meitan-lib-v1', ROOT = new URL('./', self.location).href;
+const FILES = ['', 'style.css', 'collage.css', 'crop.css', 'layers.css', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png',
+  ...['engine', 'presets', 'shape', 'detect', 'erase', 'collage', 'crop', 'layers', 'app', 'ui'].map(n => `js/${n}.js`)];
 // giữ khớp với CDN, M trong js/detect.js và HEIC trong js/app.js
 const LIBS = ['https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/', 'https://cdn.jsdelivr.net/npm/heic-to@1.6.7/', 'https://storage.googleapis.com/mediapipe-models/'];
 // phần luôn cần để nhận diện khuôn mặt: trang tải lần đầu khi worker chưa chạy nên phải lưu riêng
@@ -13,8 +14,8 @@ const CORE = [...['vision_bundle.mjs', 'wasm/vision_wasm_internal.js', 'wasm/vis
 const keep = async (name, key, res) => { try { await (await caches.open(name)).put(key, res); } catch (e) { console.warn(e); } }; // hết chỗ lưu thì bỏ qua
 const ownKey = url => { const u = url.split(/[?#]/)[0]; if (!u.startsWith(ROOT)) return null; const p = u.slice(ROOT.length); return p === 'index.html' ? ROOT : FILES.includes(p) ? u : null; };
 
-self.addEventListener('install', e => { self.skipWaiting();
-  e.waitUntil(Promise.all(FILES.map(async f => { try { const r = await fetch(ROOT+f, { cache:'no-cache' }); if (r.ok) await keep(OWN, ROOT+f, r); } catch {} }))); });
+// thiếu một tệp thì thôi, giữ nguyên bản cũ đang đủ; lần mở sau tự thử lại
+self.addEventListener('install', e => e.waitUntil(caches.open(OWN).then(c => Promise.all(FILES.map(async f => { const r = await fetch(ROOT+f, { cache:'no-cache' }); if (!r.ok) throw new Error(f); await c.put(ROOT+f, r); }))).then(() => self.skipWaiting())));
 // tên miền github.io có thể chứa app khác nên chỉ dọn kho của Meitan
 self.addEventListener('activate', e => e.waitUntil((async () => { for (const k of await caches.keys()) if (k.startsWith('meitan-') && k !== OWN && k !== LIB) await caches.delete(k); await self.clients.claim(); })()));
 
@@ -24,7 +25,7 @@ async function own(e, key) {
   let done = false; const net = fetch(e.request, { cache:'no-cache' }).finally(() => { done = true; });
   e.waitUntil(net.then(r => { if (r.ok) return keep(OWN, key, r.clone()); }).catch(() => {}));
   const c = await caches.match(key, { cacheName:OWN }); if (!c) return net;
-  return Promise.race([net.catch(() => c), new Promise(ok => setTimeout(() => { if (!done) slow = Date.now(); ok(c); }, Date.now()-slow < 15000 ? 0 : 2500))]);
+  return Promise.race([net.catch(() => { slow = Date.now(); return c; }), new Promise(ok => setTimeout(() => { if (!done) slow = Date.now(); ok(c); }, Date.now()-slow < 15000 ? 0 : 2500))]);
 }
 async function lib(e, url) {
   const c = await caches.match(url, { cacheName:LIB }); if (c) return c;

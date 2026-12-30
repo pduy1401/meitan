@@ -333,6 +333,40 @@ function buildNeck(faces, states, w, h) {
     x.globalCompositeOperation = 'source-over'; soft(x, '#000', fw*.008, m => { poly(m, OVAL.map(j => P[j])); m.fill(); }); });
   return c;
 }
+/* ---------- tạo khối ----------
+   R: vùng tối, G: vùng bắt sáng; độ đậm theo từng thanh, bên mặt khuất thì nhẹ và hẹp lại */
+const CONTOUR = ['cCheek','cJaw','cFore','cNose','hCheek','hNose','hFore'];
+/* dải thon theo đường cong, bề rộng đổi dần theo W */
+function ribbon(c, pts, W) {
+  const N = 20, A = [], B = []; for (let i = 0; i <= N; i++) { const t = i/N, p = at(pts, t), d = sub(at(pts, Math.min(1, t+.04)), at(pts, Math.max(0, t-.04))), l = len(d) || 1, x = t*(W.length-1), j = Math.min(W.length-2, x|0), r = (W[j]+(W[j+1]-W[j])*(x-j))/2; A.push([p[0]-d[1]/l*r, p[1]+d[0]/l*r]); B.push([p[0]+d[1]/l*r, p[1]-d[0]/l*r]); }
+  poly(c, [...A, ...B.reverse()]); c.fill();
+}
+function buildContour(faces, states, w, h) {
+  if (!states.some(s => CONTOUR.some(k => s[k] > 0))) return null;
+  const k = Math.min(1, 1024/Math.max(w, h)), c = mk(w*k, h*k), x = c.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, c.width, c.height); x.globalCompositeOperation = 'lighter';
+  faces.forEach((f, i) => { const s = states[i], g = k => Math.max(0, s[k] || 0), dark = (a, b, d) => a > .004 && soft(x, `rgb(${Math.round(a*255)},0,0)`, b, d), lite = (a, b, d) => a > .004 && soft(x, `rgb(0,${Math.round(a*255)},0)`, b, d);
+    const { P, u, v, fw, fh } = frame(f, c.width, c.height), X = p => (p[0]-P[168][0])*u[0]+(p[1]-P[168][1])*u[1], xs = [-X(P[234]), X(P[454])].map(q => Math.max(0, q)), all = xs[0]+xs[1] || 1, lift = (p, q) => add(p, v, -fh*q);
+    const L = (I, t) => I.map((j, n) => t ? mid(P[j], P[t[n]]) : P[j]);
+    // [bên trái ảnh, bên phải ảnh]
+    [[[234,227],[93,137],[147,147],[187,205]], [[454,447],[323,366],[376,376],[411,425]]].forEach((Q, n) => { const z = xs[n]/all, a = ease((z-.12)/.26), r = fw*Math.min(1, z*2);
+      if (!a) return; const M = Q.map(([a, b]) => mid(P[a], P[b]));
+      dark(g('cCheek')*a, r*.042, m => ribbon(m, [mid(M[0], M[1], .6), mid(M[1], M[2], .35), M[3], add(M[3], sub(M[3], M[2]), .55)], [r*.13, r*.12, r*.075, r*.015]));
+      const J = L(n ? [361,288,397,365,379,378,400] : [132,58,172,136,150,149,176]).map(p => add(p, sub(mid(P[17], P[2]), p), .05));
+      dark(g('cJaw')*a, r*.042, m => ribbon(m, J, [r*.03, r*.12, r*.13, r*.1, r*.07, r*.02]));
+      const T = L(n ? [389,251,284,332,297,338] : [162,21,54,103,67,109]).map((p, j) => lift(p, [0,.02,.06,.1,.13,.145][j]));
+      dark(g('cFore')*a*.85, r*.06, m => ribbon(m, T, [r*.02, r*.1, r*.14, r*.12, r*.08, r*.04]));
+      const B = L(n ? [417,412,399,456] : [193,188,174,236], n ? [168,6,197,195] : [168,6,197,195]), nw = dist(P[129], P[358]);
+      dark(g('cNose')*a*.75, nw*.055, m => ribbon(m, [add(B[0], v, -nw*.12), ...B, mid(P[n ? 420 : 198], P[5], .35)], [nw*.2, nw*.13, nw*.12, nw*.13, nw*.05]));
+      const C = n ? [mid(P[372], P[345], .5), P[346], mid(P[347], P[330], .3)] : [mid(P[143], P[116], .5), P[117], mid(P[118], P[101], .3)];
+      lite(g('hCheek')*a, r*.036, m => ribbon(m, C, [r*.03, r*.085, r*.02])); });
+    const nw = dist(P[129], P[358]), an = Math.atan2(u[1], u[0]);
+    lite(g('hNose')*.9, nw*.05, m => ribbon(m, L([168,6,197,195,5]), [nw*.07, nw*.13, nw*.11, nw*.12, nw*.06]));
+    lite(g('hNose')*.75, nw*.06, m => { m.beginPath(); m.ellipse(P[4][0], P[4][1], nw*.12, nw*.1, an, 0, 7); m.fill(); });
+    const turn = Math.min(1, Math.min(...xs)/all*2), e = (p, a, b) => m => { m.beginPath(); m.ellipse(p[0], p[1], a, b, an, 0, 7); m.fill(); };
+    lite(g('hFore')*.85, fw*.05, e(lift(mid(P[151], P[9], .25), .03), fw*.13*(.5+.5*turn), fh*.055)); lite(g('hFore')*.75, fw*.028, e(mid(P[200], P[199], .5), fw*.055, fh*.028));
+  });
+  return c;
+}
 function buildMakeup(faces, states, w, h) {
   const tint = mk(w, h), mu = mk(w, h), T = tint.getContext('2d'), M = mu.getContext('2d');
   for (const c of [T, M]) c.lineCap = c.lineJoin = 'round';
@@ -355,5 +389,5 @@ function buildMakeup(faces, states, w, h) {
   });
   return [tint, mu, buildNeck(faces, states, w, h)];
 }
-window.Shape = { EK:EK.filter(k => k !== 'chinSharp'), edgeField, distField, faceOps, bodyOps, stretch, buildMasks, buildMakeup, frame, dist, mid, mk, LIP_OUT, LIP_IN, OVAL };
+window.Shape = { EK:EK.filter(k => k !== 'chinSharp'), edgeField, distField, faceOps, bodyOps, stretch, buildMasks, buildMakeup, buildContour, CONTOUR, frame, dist, mid, mk, LIP_OUT, LIP_IN, OVAL };
 })();

@@ -35,6 +35,34 @@ float person(vec2 q){
 }
 `;
 
+const MATTE = `// tách mép mịn (sợi tóc): tìm màu bên trong mF và bên ngoài mB quanh đó rồi xem điểm này nghiêng về bên nào
+vec3 mF,mB; float mBand,mSoft;
+float matte(sampler2D m,int ch,vec2 q,float lodK){
+  vec2 px=1./vec2(textureSize(m,0)); float seg=px.x*float(textureSize(uSrc,0).x), lod=max(0.,log2(seg)-1.);
+  vec3 c=textureLod(uSrc,q,max(0.,lodK)).rgb, c2=textureLod(uSrc,q,max(0.,lod-1.)).rgb; float a0=texture(m,q)[ch], s=0., n=1e-4, nf=1e-5, nb=1e-5, av=a0; vec3 F=c*1e-5, B=c*1e-5;
+  for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ vec2 p=q+vec2(x,y)*px*1.3; vec3 d=textureLod(uSrc,p,lod).rgb-c2; float w=exp(-dot(d,d)*60.-float(x*x+y*y)*.3); s+=texture(m,p)[ch]*w; n+=w; }
+  for(int i=0;i<36;i++){ float t=float(i)*2.4, r=sqrt((float(i)+.5)/36.); vec2 p=q+vec2(cos(t),sin(t))*r*10.*px; vec3 z=textureLod(uSrc,p,lod).rgb; float v=texture(m,p)[ch]; av+=v;
+    float f=smoothstep(.75,.97,v)*(1.2-r), b=(1.-smoothstep(.03,.25,v))*(1.2-r); F+=z*f; nf+=f; B+=z*b; nb+=b; }
+  mF=F/nf; mB=B/nb; mSoft=av/37.; vec3 d=mF-mB; float bil=smoothstep(.25,.75,s/n), a=clamp(dot(c-mB,d)/max(dot(d,d),1e-4),0.,1.);
+  vec3 off=c-mix(mB,mF,a); float sure=smoothstep(.08,.28,length(d))*smoothstep(.1,.8,min(nf,nb))*exp(-dot(off,off)*30.);
+  // khe hở giữa các lọn tóc sát mép: màu nền lộ rõ thì vẫn coi là nền
+  float gap=smoothstep(.45,.85,sure)*(1.-smoothstep(.86,.97,mSoft));
+  mBand=smoothstep(.02,.12,mSoft)*max(1.-smoothstep(.93,.995,a0),gap);
+  // kênh 0 (tóc): nhận thêm sợi bay ngoài mặt nạ vì chỉ đổi màu, không cắt ghép
+  float top=smoothstep(.01,.3,a0); if(ch==0) top=max(top,smoothstep(.04,.25,mSoft));
+  return mix(bil,clamp(a,smoothstep(.75,1.,a0)*(1.-gap),top),sure*mBand);
+}
+`;
+const BACK = `uniform sampler2D uNew; uniform int uNewK; uniform vec3 uC1,uC2; uniform vec2 uFit; uniform float uKs[6],uKo[6];
+// nền thay vào: 1 một màu, 2 chuyển màu dọc, 3 chuyển màu toả tròn, 4 ảnh riêng
+vec3 newBack(vec2 q){
+  // ảnh riêng đặt theo ảnh kết quả, để kéo cao hay dài chân không làm méo nền
+  if(uNewK==4){ float y=q.y; for(int i=0;i<5;i++) if(q.y>=uKs[i]&&uKs[i+1]>uKs[i]) y=uKo[i]+(q.y-uKs[i])*(uKo[i+1]-uKo[i])/(uKs[i+1]-uKs[i]); return texture(uNew,(vec2(q.x,y)-.5)*uFit+.5).rgb; }
+  float t=uNewK==2?smoothstep(0.,1.,q.y):uNewK==3?smoothstep(.05,.85,length(q-vec2(.5,.42))):0.;
+  return mix(uC1,uC2,t)+(fract(52.9829*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))))-.5)/255.*step(.5,float(uNewK-1));
+}
+`;
+
 /* ---------- mờ hậu cảnh ----------
    gom nền (bỏ phần người để không loang màu) -> làm nhoè theo hình khẩu độ -> ghép lại sau lưng người */
 const SHAPE = `
@@ -52,9 +80,10 @@ uniform float uPeople,uAspect,uSize; uniform vec2 uFocus; uniform int uBand;
 // vùng giữ nét: người, hoặc hình tròn / dải ngang đặt trên ảnh
 float keepSharp(vec2 q){ if(uPeople>.5) return person(q); vec2 d=(q-uFocus)*vec2(1.,uAspect)/min(1.,uAspect); if(uBand>0) d.x=0.; return 1.-smoothstep(.55,1.2,length(d)/uSize); }`;
 const FS_BGPRE = HEAD + `
-uniform sampler2D uSrc,uSeg,uRet; uniform vec2 uSegPx,uOutPx; uniform float bgHl;` + PERSON + FOCUS + `
+uniform sampler2D uSrc,uSeg,uRet; uniform vec2 uSegPx,uOutPx; uniform float bgHl;` + PERSON + FOCUS + BACK + `
 void main(){
   vec3 c=vec3(0); float top=0.;
+  if(uNewK>0){ c=newBack(uv); float a=uNewK==4?lum(textureLod(uNew,(uv-.5)*uFit+.5,6.).rgb):1.; o=vec4(c,1.)*(1.+bgHl*110.*smoothstep(.55,.95,lum(c))*smoothstep(.28,.6,lum(c)-a)); return; }
   for(int y=0;y<4;y++) for(int x=0;x<4;x++){ vec3 k=texture(uRet,uv+(vec2(x,y)-1.5)*.25*uOutPx).rgb; c+=k; top=max(top,lum(k)); }
   c/=16.; float bg=1.-keepSharp(uv);
   // nới vùng người ra một chút để tóc, viền áo không loang bóng vào nền
@@ -89,7 +118,7 @@ void main(){
   o=vec4(s.rgb/max(s.a,1e-5),1.);
 }`;
 const FS_BGMIX = HEAD + SHAPE + `
-uniform sampler2D uSrc,uSeg,uRet,uBg; uniform vec2 uSegPx; uniform float bgBlur,bgLight,bgColor,bgBright,bgSat,bgTemp,bgDim,scAmt,scRange,scFace; uniform int scKind;` + PERSON + FOCUS + `
+uniform sampler2D uSrc,uSeg,uRet,uBg; uniform vec2 uSegPx; uniform float bgBlur,bgLight,bgColor,bgBright,bgSat,bgTemp,bgDim,scAmt,scRange,scFace; uniform int scKind; uniform float bgEdge,uBase;` + PERSON + FOCUS + BACK + MATTE + `
 float h1(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
 // màu riêng của khung cảnh, không đụng vào người
 vec3 bgTone(vec3 b){
@@ -100,7 +129,12 @@ vec3 bgTone(vec3 b){
 }
 void main(){
   vec3 c=texture(uRet,uv).rgb; float k=keepSharp(uv);
-  vec3 b=bgBlur>0.?texture(uBg,uv).rgb:c;
+  if(uNewK>0){ // đổi nền: tách lại mép cho sạch, bỏ màu nền cũ còn ám ở viền
+    float a=matte(uSeg,1,uv,log2(float(max(textureSize(uSrc,0).x,textureSize(uSrc,0).y))/uBase)), w=mix(.16,.46,min(1.,bgEdge*1.6)); vec2 sp=10./vec2(textureSize(uSeg,0)); vec3 R=c*1e-4; float rn=1e-4;
+    for(int i=0;i<18;i++){ float t=float(i)*2.4, r=sqrt((float(i)+.5)/18.); vec2 p=uv+vec2(cos(t),sin(t))*r*sp; float f=smoothstep(.75,.97,texture(uSeg,p).g)*(1.2-r); R+=texture(uRet,p).rgb*f; rn+=f; } R/=rn;
+    k=mix(smoothstep(.56-w,.54+w,a),smoothstep(.42,1.,mSoft)*a,smoothstep(.35,1.,bgEdge)*.9);
+    vec3 F=clamp(mix(R,(c-(1.-a)*mB)/max(a,.05),smoothstep(.3,.9,a)),0.,1.); c=mix(c,F,mBand*(1.-smoothstep(.8,1.,a))); }
+  vec3 b=bgBlur>0.?texture(uBg,uv).rgb:uNewK>0?newBack(uv):c;
   if(bgLight>0.){ // đốm đèn thêm vào nền, cùng hình khẩu độ
     vec2 p=uv*vec2(1.,uAspect)/max(1.,uAspect);
     for(int n=0;n<3;n++){ float sc=5.+float(n)*2.5; vec2 g=p*sc+float(n)*7.31, id=floor(g);
@@ -130,12 +164,37 @@ void main(){
   o=vec4(clamp(x,0.,1.),1.);
 }`;
 
-const FS_RETOUCH = HEAD + `
+/* bản thường dùng cho mọi ảnh; bản X (bóng dầu, tạo khối, tóc) chỉ dịch khi dùng tới */
+const RETOUCH = `
 uniform sampler2D uSrc,uAB,uMean,uM1,uM2,uSeg,uTint,uMakeup,uNeck; uniform float uNeckLod;
 uniform vec2 uSegPx; uniform float uLipMean; uniform vec3 uSkinRef;
 uniform float smooth_,texture_,wrinkle,dark,even,white,warm,pink,sat,teeth,teethTone,eyeBright,flash,flashBg,flashShadow,flashTone;
 uniform vec3 uFlash; uniform float uAspect,uBase;
-${PERSON}vec2 chroma(vec3 c){ float l=lum(c); return vec2(c.r-l,c.b-l)/(l+.12); }
+${PERSON}
+#ifdef EXTRA
+uniform sampler2D uHair,uContour; uniform float shine,uCt,hair,hairShine,hairLight,uHairLum; uniform vec3 uHairC;
+${MATTE}
+vec2 chroma(vec3 c){ float l=lum(c); return vec2(c.r-l,c.b-l)/(l+.12); }
+float satOf(vec3 c){ float a=max(c.r,max(c.g,c.b)), b=min(c.r,min(c.g,c.b)); return (a-b)/max(a,.02); }
+// nhuộm tóc: kéo sáng theo đường cong để giữ từng sợi, rồi lấy màu theo độ sáng
+vec3 dye(vec3 c,float lodK){
+  float h=matte(uHair,0,uv,lodK)*smoothstep(.1,.5,max(texture(uSeg,uv).g,texture(uSeg,uv).b)); if(h<.004) return c;
+  // nền lộ giữa các lọn: sáng hơn tóc và khác sắc thì bỏ qua
+  float hq=texture(uHair,uv).g, H=hq>.02?hq:uHairLum; h*=1.-smoothstep(.1,.45,texture(uM1,uv).r)*(1.-smoothstep(.5,.9,texture(uHair,uv).r)); // mỗi người một độ sáng tóc; chừa mày, mắt
+  h*=1.-smoothstep(H*1.6+.08,H*2.+.25,lum(c))*smoothstep(.06,.16,distance(chroma(c),chroma(mF)));
+  float lt=max(lum(uHairC),.05), l=clamp(lum(c),.004,1.), hl=clamp(H,.03,.9);
+  float goal=clamp(mix(hl,lt,lt>hl?.82:.7)*(1.+hairLight*(hairLight>0.?.55:.6))+max(hairLight,0.)*.05,.03,.88), g=log(goal)/log(hl);
+  // lấy độ sáng quanh đó để sợi tóc không bị bệt khi kéo sáng tóc đen
+  float m=lum(textureLod(uSrc,uv,3.+lodK).rgb), e=g>1.?min(g,1.6):g, y=goal*pow(l/hl,e), ym=goal*pow(clamp(m,.004,1.)/hl,e); y=clamp(y+(y-ym)*.35,.012,1.);
+  y=mix(y,goal*pow(y/goal,.8),step(y,goal)*clamp(1.-g,0.,1.));
+  vec3 z=y<lt?uHairC*pow(vec3(y/lt),vec3(.94,1.,1.06)):mix(uHairC,vec3(1),(y-lt)/(1.-lt)*.85);
+  z=mix(z,c*(y/l),.08);
+  float s=smoothstep(.02,.9,(l-hl)/(hl+.06)); z+=(mix(uHairC,vec3(1),.62)-z)*s*hairShine*.6; z*=1.+hairShine*.12*(s-.35);
+  return mix(c,clamp(z,0.,1.),h*hair);
+}
+#else
+vec2 chroma(vec3 c){ float l=lum(c); return vec2(c.r-l,c.b-l)/(l+.12); }
+#endif
 void main(){
   vec3 src=texture(uSrc,uv).rgb, c=src;
   vec3 m1=texture(uM1,uv).rgb, m2=texture(uM2,uv).rgb;
@@ -172,6 +231,20 @@ void main(){
   if(dark>0.){ float l=lum(c); c += m2.b*(1.-m1.r)*whole*dark*( clamp(lm-l,0.,.2)*.6 + .2*l*(1.-l)*vec3(1.05,1.,.92) ); }
   if(even>0.){ vec3 e=c-lum(c); vec3 r=uSkinRef-lum(uSkinRef); c = mix(c, lum(c)+mix(mean-lum(mean),r*(.4+lum(c)*.8),.5), skin*even*.65); }
 
+#ifdef EXTRA
+  if(shine>0.&&skin>.003){ // bóng dầu: chỗ sáng và nhạt màu hơn da quanh đó thì đưa về màu da ấy, giữ vân da
+    vec2 e=exp2(uNeckLod+1.)/vec2(textureSize(uSrc,0)); vec3 t=uSkinRef*.02; float n=.02, rs=satOf(uSkinRef);
+    for(int i=0;i<28;i++){ float a=float(i)*2.4; vec2 q=uv+vec2(cos(a),sin(a))*e*sqrt((float(i)+.5)/28.)*3.8; vec3 z=textureLod(uSrc,q,uNeckLod).rgb; float l=lum(z), oil=smoothstep(-.08,.1,l/ref-1.)*(rs>.08?smoothstep(.04,.24,1.-satOf(z)/rs):1.);
+      float k=(max(texture(uSeg,q).r,texture(uM2,q).r)*(1.-texture(uM1,q).r)*(1.-texture(uHair,q).r)+.0005)*smoothstep(ref*.45,ref*.85,l)*(1.01-oil); k*=k; t+=z*k; n+=k; }
+    t/=n; float tl=lum(t), ts=satOf(t); vec3 lo=textureLod(uSrc,uv,max(0.,2.+lodK)).rgb, md=lo*.05; n=.05; float full=0.;
+    for(int i=0;i<10;i++){ float a=float(i)*2.4; vec2 q=uv+vec2(cos(a),sin(a))*e*sqrt((float(i)+.5)/10.)*.22; float k=1.02-texture(uM1,q).r; md+=textureLod(uSrc,q,max(0.,uNeckLod-2.)).rgb*k; n+=k; full+=smoothstep(.55,.95,texture(uSeg,uv+(q-uv)*2.).r); } md/=n;
+    // sát cổ áo trắng, nền trắng thì thôi: màu trắng đó không phải bóng dầu
+    float on=skin*(1.-smoothstep(.35,.8,texture(uHair,uv).r))*max(smoothstep(.5,1.,m2.r),smoothstep(.6,1.,full*.1));
+    // dạng x/(x+k) để vệt tắt đều, không để lại viền; xong tới đốm loé nhỏ còn lại bên trên
+    float up=max(lum(md)-tl,0.), ds=max(1.-satOf(md)/max(ts,.02),0.), a=up/(up+.022*min(1.,tl*1.6))*(ts>.08?ds/(ds+.03):1.); vec3 cut=(md-t)*a*.97;
+    float b=smoothstep(.01,.09,lum(lo)-max(lum(md),tl))*(ts>.08?smoothstep(.05,.3,1.-satOf(lo)/ts):1.); cut+=(lo-md)*b*.8;
+    vec3 d=max(c-cut*shine*on,0.); c=clamp(mix(d,t*(lum(d)/max(tl,.05)),max(a,b)*.65*shine*on),0.,1.); }
+#endif
   vec3 k=max(c,0.);
   if(white>0.){ float b=1.+white*3.2; k = log(c*(b-1.)+1.)/log(b); k = mix(k, vec3(lum(k)), white*.14); }
   else if(white<0.) k = pow(k, vec3(1.-white*.85));
@@ -191,6 +264,11 @@ void main(){
     c = mix(c, clamp(c-m0+b/max(n,1e-6),0.,1.), nk.r*.88);
     c *= 1.-nk.g*vec3(.17,.21,.23); }
 
+#ifdef EXTRA
+  if(uCt>.5){ // tạo khối: tối đi bằng chính màu da, sáng lên theo độ sáng của da nên da nào cũng hợp
+    vec2 q=texture(uContour,uv).rg*whole*(1.-m1.r)*(1.-smoothstep(.35,.8,texture(uHair,uv).r)); c*=exp(-q.r*vec3(.34,.48,.53)); float l=lum(c);
+    c+=q.g*(1.-l)*(c*.5+mix(uSkinRef,vec3(1.,.97,.92),.5)*.13); }
+#endif
   // răng: chỉ lấy điểm sáng, ít bão hoà trong lòng miệng
   float mx=max(c.r,max(c.g,c.b)), mn=min(c.r,min(c.g,c.b));
   float tm = m1.g*smoothstep(.22,.45,lum(c))*(1.-smoothstep(.38,.62,(mx-mn)/max(mx,.01)))*(1.-smoothstep(.22,.34,(c.r-c.g)/max(mx,.01)));
@@ -207,6 +285,9 @@ void main(){
 
   vec4 mk=texture(uMakeup,uv);
   c = c*(1.-mk.a)+mk.rgb;
+#ifdef EXTRA
+  if(hair>0.) c=dye(c,lodK);
+#endif
 
   // đèn flash: chủ thể sáng gắt và phẳng, giảm theo khoảng cách; nền tối đi; bóng đổ sau lưng
   if(flash>0.){
@@ -292,11 +373,14 @@ void main(){
 }`;
 
 const RETOUCH_KEYS = { smooth:'smooth_', texture:'texture_', wrinkle:'wrinkle', dark:'dark', even:'even', white:'white', warm:'warm', pink:'pink', sat:'sat', teeth:'teeth', teethTone:'teethTone', eyeBright:'eyeBright', flash:'flash', flashBg:'flashBg', flashShadow:'flashShadow', flashTone:'flashTone' };
+const X_KEYS = ['shine','hair','hairShine','hairLight'];
 const COLOR_KEYS = ['bright','contrast','high','shadow','satur','vib','temp','tint','fade','sharp','vignette','grain','clarity','hue','deblur','denoise'];
 const BG_TONE = ['bgBright','bgSat','bgTemp','bgDim'], BG_KEYS = ['bgBlur','bgHl','bgLight','bgColor',...BG_TONE,'scAmt','scRange','scFace'];
-const FS = { stat:FS_STAT, blur:FS_BLUR, ab:FS_AB, retouch:FS_RETOUCH, bgpre:FS_BGPRE, bokeh:FS_BOKEH, bgmix:FS_BGMIX, final:FS_FINAL };
+const FS = { stat:FS_STAT, blur:FS_BLUR, ab:FS_AB, retouch:HEAD+RETOUCH, retouchX:HEAD+'#define EXTRA 1\n'+RETOUCH, bgpre:FS_BGPRE, bokeh:FS_BOKEH, bgmix:FS_BGMIX, final:FS_FINAL };
 // chỉ những khoá này làm đổi lớp mờ; còn lại chỉ cần ghép lại
-const BLUR_KEYS = ['bgBlur','bgHl','bgShape','bgRegion','bgX','bgY','bgSize'];
+const BLUR_KEYS = ['bgBlur','bgHl','bgShape','bgRegion','bgX','bgY','bgSize','bgNew','bgC','bgPhoto'];
+/* nền chuyển màu: 1 là một màu (lấy bgC), 2-5 như dưới đây, 6 là ảnh riêng */
+const GRAD = [['#d6e9f8','#7fb0dc',2],['#ffe6d6','#f0a3b4',2],['#ccd0d5','#565a62',3],['#dccff3','#8b9cd6',2]], rgb = h => [1,3,5].map(i => parseInt(h.slice(i,i+2),16)/255);
 const MAX_OPS = 1024, LUT_N = 25;
 
 class Engine {
@@ -405,6 +489,10 @@ class Engine {
   }
   setMasks(m1, m2, seg, info) { this._float('dist', info.people ? seg.dist || (seg.dist = Shape.distField(seg.canvas)) : { w:1, h:1, data:new Float32Array(2) }); this._image('m1', m1); this._image('m2', m2); this._image('seg', seg.canvas); this.info = info; this.segPx = [1 / seg.canvas.width, 1 / seg.canvas.height]; this.dirty = true; }
   setMakeup(tint, makeup, neck = Shape.mk(1, 1)) { this._image('neck', neck); this._image('tint', tint, { premult: true }); this._image('makeup', makeup, { premult: true }); this.dirty = true; }
+  /* mặt nạ tạo khối; null là không dùng */
+  setContour(c) { this.hasCt = !!c; if (c) this._image('contour', c); this.dirty = true; }
+  /* mặt nạ tóc, ảnh nền riêng: chỉ nạp lên card khi dùng tới */
+  _lazy(name, img, mip) { const k = 'l_'+name; if (this[k] !== img || !this.tex[name]) { this._image(name, img || Shape.mk(1, 1), { mip }); this[k] = img; } return this.tex[name]; }
   setLut(data) {
     this.hasLut = !!data; if (!data) return;
     const gl = this.gl; gl.activeTexture(gl.TEXTURE0);
@@ -417,15 +505,16 @@ class Engine {
   /* skin/color: giá trị -1..1; warp: {body, face, edge, lock, lockS, ys, yo} */
   render(skin, color, warp, lutAmt, opt = {}) {
     if (this.gl.isContextLost()) { this.err = this.gl.CONTEXT_LOST_WEBGL; return; }
-    const gl = this.gl, T = this.tex, base = Math.min(1600, this.srcMax || Math.max(this.w, this.h)), R = this._fbo('ret', this.w, this.h, false);
-    const key = JSON.stringify(Object.keys(RETOUCH_KEYS).map(k => skin[k] || 0)), bg = skin.bgBlur > 0 || skin.bgLight > 0 || BG_TONE.some(k => skin[k]) || (skin.scKind > 0 && skin.scAmt > 0); let out = R;
+    const gl = this.gl, T = this.tex, base = Math.min(1600, this.srcMax || Math.max(this.w, this.h)), hairOn = skin.hair > 0 && !!this.hair, X = hairOn || skin.shine > 0 || this.hasCt, R = this._fbo('ret', this.w, this.h, false);
+    const key = JSON.stringify(Object.keys(RETOUCH_KEYS).map(k => skin[k] || 0).concat(X_KEYS.map(k => skin[k] || 0), skin.hairColor || '')), swap = skin.bgNew > 0 && !!this.info.people, bg = swap || skin.bgBlur > 0 || skin.bgLight > 0 || BG_TONE.some(k => skin[k]) || (skin.scKind > 0 && skin.scAmt > 0); let out = R;
     if (this.dirty || key !== this.lastSkin) {
-      this._pass('retouch', R.f, this.w, this.h,
-        [['uSrc', T.src], ['uAB', this.f_ab.t], ['uMean', this.f_mean.t], ['uM1', T.m1], ['uM2', T.m2], ['uSeg', T.seg], ['uTint', T.tint], ['uMakeup', T.makeup], ['uNeck', T.neck]],
+      this._pass(X ? 'retouchX' : 'retouch', R.f, this.w, this.h,
+        [['uSrc', T.src], ['uAB', this.f_ab.t], ['uMean', this.f_mean.t], ['uM1', T.m1], ['uM2', T.m2], ['uSeg', T.seg], ['uTint', T.tint], ['uMakeup', T.makeup], ['uNeck', T.neck], ...(X ? [['uContour', this.hasCt ? T.contour : T.neck], ['uHair', this._lazy('hair', this.hair)]] : [])],
         (u) => {
           gl.uniform2f(u.uSegPx, ...this.segPx); gl.uniform1f(u.uNeckLod, Math.max(0, Math.log2(this.blurPx*1.5)));
           gl.uniform1f(u.uLipMean, this.info.lipMean); gl.uniform3f(u.uFlash, ...(this.info.flash || [.5, .4, .7])); gl.uniform1f(u.uAspect, this.h / this.w); gl.uniform1f(u.uBase, base); gl.uniform3f(u.uSkinRef, ...this.info.skinRef);
           for (const k in RETOUCH_KEYS) gl.uniform1f(u[RETOUCH_KEYS[k]], skin[k] || 0);
+          if (X) { for (const k of X_KEYS) gl.uniform1f(u[k], skin[k] || 0); if (!hairOn) gl.uniform1f(u.hair, 0); gl.uniform1f(u.uCt, this.hasCt ? 1 : 0); gl.uniform1f(u.uHairLum, this.info.hairLum || .15); gl.uniform3f(u.uHairC, ...rgb(skin.hairColor || '#6b4230')); }
         });
       this.lastSkin = key; this.dirty = false; this.lastBg = this.lastBlur = '';
     }
@@ -433,17 +522,20 @@ class Engine {
       // làm nhoè ở cỡ cố định nên bản lưu giống hệt bản xem trước
       const q = 1000/Math.max(this.w, this.h), bw = Math.max(8, Math.round(this.w*q)), bh = Math.max(8, Math.round(this.h*q));
       const A = this._fbo('bgA', bw, bh, true), B = this._fbo('bgB', bw, bh, true), D = out = this._fbo('dof', this.w, this.h, false), 
-        keyOf = L => JSON.stringify(L.map(x => skin[x] ?? null)), k = keyOf([...BG_KEYS,...BLUR_KEYS,'scKind']), kb = keyOf(BLUR_KEYS);
+        keyOf = L => JSON.stringify([L.map(x => skin[x] ?? null), swap && skin.bgNew === 6 ? [warp.ys, warp.yo] : 0]), k = keyOf([...BG_KEYS,...BLUR_KEYS,'scKind','bgEdge']), kb = keyOf(BLUR_KEYS);
       if (k !== this.lastBg) {
-        const set = u => { gl.uniform2f(u.uSegPx, ...this.segPx); gl.uniform2f(u.uOutPx, 1/bw, 1/bh); const rg = skin.bgRegion || 0, fc = (rg && this.info.flash) || this.info.focus || [.5, .5]; gl.uniform2f(u.uFocus, rg && skin.bgX != null ? skin.bgX : fc[0], rg && skin.bgY != null ? skin.bgY : fc[1]); gl.uniform1f(u.uPeople, this.info.people && !rg ? 1 : 0); gl.uniform1i(u.uBand, rg === 2 ? 1 : 0); gl.uniform1f(u.uSize, rg ? .08+.62*(skin.bgSize ?? .45) : .4); gl.uniform1f(u.uGround, rg ? 0 : this.info.ground || 0); gl.uniform1f(u.uAspect, this.h/this.w);
+        const set = u => { gl.uniform2f(u.uSegPx, ...this.segPx); gl.uniform2f(u.uOutPx, 1/bw, 1/bh); const rg = swap ? 0 : skin.bgRegion || 0, fc = (rg && this.info.flash) || this.info.focus || [.5, .5]; gl.uniform2f(u.uFocus, rg && skin.bgX != null ? skin.bgX : fc[0], rg && skin.bgY != null ? skin.bgY : fc[1]); gl.uniform1f(u.uPeople, this.info.people && !rg ? 1 : 0); gl.uniform1i(u.uBand, rg === 2 ? 1 : 0); gl.uniform1f(u.uSize, rg ? .08+.62*(skin.bgSize ?? .45) : .4); gl.uniform1f(u.uGround, rg || swap ? 0 : this.info.ground || 0); gl.uniform1f(u.uAspect, this.h/this.w);
+          const G = GRAD[skin.bgNew-2], ph = skin.bgNew === 6 && this.photo, a = ph ? this.w/warp.yo[5]/(ph.width/ph.height) : 1; gl.uniform1fv(u.uKs, warp.ys.map(y => y/this.h)); gl.uniform1fv(u.uKo, warp.yo.map(y => y/warp.yo[5]));
+          gl.uniform1i(u.uNewK, !swap ? 0 : ph ? 4 : G ? G[2] : 1); gl.uniform3f(u.uC1, ...rgb(G ? G[0] : skin.bgC || '#ffffff')); gl.uniform3f(u.uC2, ...rgb(G ? G[1] : '#ffffff')); gl.uniform2f(u.uFit, Math.min(1, a), Math.min(1, 1/a)); gl.uniform1f(u.bgEdge, skin.bgEdge || 0); gl.uniform1f(u.uBase, base);
           gl.uniform1i(u.bgShape, skin.bgShape || 0); gl.uniform1i(u.scKind, skin.scKind || 0); for (const x of BG_KEYS) gl.uniform1f(u[x], skin[x] || 0);
           if (!skin.bgShape || !this.half) gl.uniform1f(u.bgHl, 0); else if (skin.bgShape === 7 || skin.bgShape === 9) gl.uniform1f(u.bgHl, (skin.bgHl || 0)*.1); };
+        const N = ['uNew', this._lazy('photo', swap && skin.bgNew === 6 ? this.photo : null, true)];
         if (skin.bgBlur > 0 && kb !== this.lastBlur) {
-          this._pass('bgpre', A.f, bw, bh, [['uSrc', T.src], ['uSeg', T.seg], ['uRet', R.t]], set);
+          this._pass('bgpre', A.f, bw, bh, [['uSrc', T.src], ['uSeg', T.seg], ['uRet', R.t], N], set);
           gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, A.t); gl.generateMipmap(gl.TEXTURE_2D); this._params(gl.TEXTURE_2D, gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR);
           this._pass('bokeh', B.f, bw, bh, [['uSrc', A.t], ['uRet', R.t]], set); this.lastBlur = kb;
         }
-        this._pass('bgmix', D.f, this.w, this.h, [['uSrc', T.src], ['uSeg', T.seg], ['uRet', R.t], ['uBg', B.t]], set); this.lastBg = k;
+        this._pass('bgmix', D.f, this.w, this.h, [['uSrc', T.src], ['uSeg', T.seg], ['uRet', R.t], ['uBg', B.t], N], set); this.lastBg = k;
       }
     }
     const ops = [...warp.body, ...warp.face].slice(0, MAX_OPS), nb = Math.min(warp.body.length, MAX_OPS);
@@ -473,5 +565,5 @@ class Engine {
   /* iPhone giới hạn tổng bộ nhớ canvas nên trả lại ngay */
   dispose() { const x = this.gl.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); this.canvas.width = this.canvas.height = 1; }
 }
-window.Engine = Engine; window.LUT_N = LUT_N;
+window.Engine = Engine; window.LUT_N = LUT_N; Engine.GRAD = GRAD;
 })();

@@ -38,20 +38,22 @@ async function run(src) {
   }
   faces.sort((a, b) => avg(a, 0)-avg(b, 0));
   // mặt nạ da = da mặt + da người
-  let seg = null, people = false; const res = D.seg.segment(im), ms = res.confidenceMasks;
+  let seg = null, hair = null, people = false; const res = D.seg.segment(im), ms = res.confidenceMasks;
   if (ms && ms.length >= 4) {
     const bg = ms[0].getAsFloat32Array(), a = ms[2].getAsFloat32Array(), b = ms[3].getAsFloat32Array(), w = ms[2].width, h = ms[2].height, c = Shape.mk(w, h), x = c.getContext('2d'), d = x.createImageData(w, h);
     for (let i = 0; i < a.length; i++) { d.data[i*4] = Math.min(1, a[i]+b[i])*255; d.data[i*4+1] = d.data[i*4+2] = (1-bg[i])*255; d.data[i*4+3] = 255; }
     x.putImageData(d, 0, 0);
     const small = faces.length && Math.max(...faces.map(f => Shape.frame(f, W, H).fw)) < .16*Math.max(W, H), s = Math.min(1, (small ? 512 : 256)/Math.max(w, h)); // mặt nhỏ (ảnh toàn thân) cần viền người mịn hơn
     seg = Shape.mk(w*s, h*s); seg.getContext('2d').drawImage(c, 0, 0, seg.width, seg.height);
+    // tóc giữ ở một ảnh riêng, cùng cỡ, mép mềm
+    { const t = ms[1].getAsFloat32Array(); for (let i = 0; i < t.length; i++) d.data[i*4] = d.data[i*4+1] = d.data[i*4+2] = Math.min(1, t[i])*255; x.putImageData(d, 0, 0); hair = Shape.mk(seg.width, seg.height); hair.getContext('2d').drawImage(c, 0, 0, hair.width, hair.height); }
     const found = keepPeople(seg, faces, poses);
     { const q = seg.getContext('2d').getImageData(0, 0, seg.width, seg.height).data; let m = 0; for (let i = 1; i < q.length; i += 4) if (q[i] > 128) m++; people = found && m > q.length/4*.004; }
   }
   res.close && res.close();
   const more = analyse(src, faces, seg), feet = poses.flatMap(p => [p[27], p[28]].filter(k => k[2] > .5 && k[1] < 1));
   more.info.people = people; more.info.focus = faces.length ? [more.info.flash[0], Math.min(.6, more.info.flash[1]+.2)] : [.5, .5]; more.info.ground = feet.length ? Math.min(1, Math.max(...feet.map(k => k[1]))+.02) : 0;
-  return { faces, poses, ...more };
+  return { faces, poses, ...more, ...hairOf(src, hair, more.info, faces) };
 }
 
 /* bộ nhận diện hỏng giữa chừng thì bỏ đi, lần mở ảnh sau dựng lại từ đầu */
@@ -88,6 +90,18 @@ function keepPeople(seg, faces, poses) {
   x.putImageData(im, 0, 0);
   return true;
 }
+/* có đủ tóc để nhuộm không, và tóc sáng tối cỡ nào */
+function hairOf(src, hair, info, faces = []) {
+  if (!hair) return {}; const w = hair.width, h = hair.height, c = Shape.mk(w, h), x = c.getContext('2d', { willReadFrequently:true }); x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, w, h);
+  const d = x.getImageData(0, 0, w, h).data, m = hair.getContext('2d').getImageData(0, 0, w, h).data, L = [];
+  for (let i = 0; i < d.length; i += 4) if (m[i] > 200) L.push((.299*d[i]+.587*d[i+1]+.114*d[i+2])/255);
+  if (L.length < w*h*.0015) return {}; L.sort((a, b) => a-b); info.hairLum = L[L.length>>1];
+  // kênh G: độ sáng tóc của người gần nhất, để hai người khác màu tóc không dùng chung một mức
+  const x2 = hair.getContext('2d'), im = x2.getImageData(0, 0, w, h), C = faces.map(f => [f[168][0]*w, f[168][1]*h, Math.max(1, Math.hypot((f[454][0]-f[234][0])*w, (f[454][1]-f[234][1])*h))]), G = C.map(() => []), at = i => { const a = i/4%w, b = i/4/w|0; let k = 0, m = 1e9; C.forEach((c, j) => { const e = Math.hypot(a-c[0], b-c[1])/c[2]; if (e < m) { m = e; k = j; } }); return k; };
+  if (C.length > 1) for (let i = 0; i < d.length; i += 4) if (m[i] > 200) G[at(i)].push((.299*d[i]+.587*d[i+1]+.114*d[i+2])/255);
+  const V = C.map((_, j) => { const q = G[j].sort((a, b) => a-b); return q.length > 20 ? q[q.length>>1] : info.hairLum; });
+  for (let i = 0; i < d.length; i += 4) im.data[i+1] = Math.max(6, Math.round((C.length > 1 ? V[at(i)] : info.hairLum)*255)); x2.putImageData(im, 0, 0); return { hair };
+}
 /* đo màu da, độ sần, độ sáng ảnh để đặt mức tự động */
 function analyse(src, faces, seg) {
   const k = Math.min(1, 900/Math.max(src.width, src.height)), c = Shape.mk(src.width*k, src.height*k), x = c.getContext('2d', { willReadFrequently: true });
@@ -115,5 +129,5 @@ function analyse(src, faces, seg) {
   if (faces.length) { const m = i => faces.reduce((t, f) => t+avg(f, i), 0)/faces.length, big = Math.max(...faces.map(f => Shape.frame(f, W, H).fw))/W; flash = [m(0), m(1), Math.min(1.6, Math.max(.6, big*4.5))]; }
   return { seg: seg || blank, info: { flash, skinRef: sd || [.85, .68, .58], lipMean: lips.length ? lips[lips.length>>1] : .45, mean, rough: rn ? rough/rn : .03 } };
 }
-window.Detect = { load, run: safeRun, analyse };
+window.Detect = { load, run: safeRun, analyse, hairOf };
 })();
