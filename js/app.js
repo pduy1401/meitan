@@ -921,14 +921,26 @@ function pump() { if (pumping || !want.size) return; pumping = true; requestAnim
 function thumbOf(id, key = id) { let c = thumbCache[key]; if (!c) { c = thumbCache[key] = Shape.mk(thumbSrc.width, thumbSrc.height); c.dataset.id = id; seen.observe(c); } return c; }
 let toldFuji = false; const pickGroup = i => { group = GROUPS[i]; naming = null; wiping = false; panel(); if (group === 'Fujifilm' && !toldFuji) { toldFuji = true; toast('Màu mô phỏng cho gần chất phim Fujifilm, không phải bộ màu chính hãng.'); } };
 /* bộ lọc yêu thích và vừa dùng: chỉ ghi tên bộ lọc trong máy; máy chặn lưu thì vẫn dùng được tới khi đóng trang */
-const MINE = 'Công thức của tôi', STAR = 'M12 3.500l2.600 5.400 5.900.8-4.300 4.100 1.100 5.900-5.300-2.900-5.300 2.900 1.100-5.900L3.500 9.700l5.900-.8z', GROUPS = ['Tất cả', 'Yêu thích', 'Gần đây', MINE, ...Presets.groups.slice(1)], loc = { fav:[], rec:[] };
+const FIT = 'Hợp ảnh này', MINE = 'Công thức của tôi', STAR = 'M12 3.500l2.600 5.400 5.900.8-4.300 4.100 1.100 5.900-5.300-2.900-5.300 2.900 1.100-5.900L3.500 9.700l5.900-.8z', GROUPS = ['Tất cả', FIT, 'Yêu thích', 'Gần đây', MINE, ...Presets.groups.slice(1)], loc = { fav:[], rec:[] };
 try { const o = JSON.parse(localStorage.getItem('meitan-loc')) || {}; for (const k in loc) if (Array.isArray(o[k])) loc[k] = [...new Set(o[k])].filter(id => Presets.list.some(p => p.id === id && id !== 'none')); } catch {}
 /* xin trình duyệt đừng tự dọn dữ liệu đã lưu, mỗi lần mở trang xin một lần; được hay không cũng im lặng. Firefox trên máy tính sẽ hiện bảng hỏi nên bỏ qua */
 let stayed = false; function stay() { if (stayed) return; stayed = true; try { if (!/Firefox\//.test(navigator.userAgent)) navigator.storage.persist().catch(() => {}); } catch {} }
 const keepLoc = () => { try { localStorage.setItem('meitan-loc', JSON.stringify(loc)); stay(); return true; } catch { return false; } };
 function used(id) { if (id === 'none' || (group === 'Gần đây' && loc.rec.includes(id))) return; loc.rec = [id, ...loc.rec.filter(x => x !== id)].slice(0, 12); keepLoc(); } // đang xem nhóm này thì không xếp lại, kẻo nút chạy chỗ
+/* bộ lọc hợp ảnh đang mở: chỉ tính khi mở nhóm này, nhớ theo từng khung ảnh nên xoá vết, làm nét hay hoàn tác không làm đổi chỗ */
+const fits = new WeakMap();
+function fitting() {
+  let b0 = base; while (b0.hd) b0 = b0.hd.from; let r = fits.get(b0.det); if (r) return r; const im = base.src0, k = 96/Math.max(im.width, im.height), w = Math.max(1, Math.round(im.width*k)), h = Math.max(1, Math.round(im.height*k)), c = Shape.mk(w, h), x = c.getContext('2d', { willReadFrequently:true });
+  const read = s => { x.clearRect(0, 0, w, h); x.imageSmoothingQuality = 'high'; x.drawImage(s, 0, 0, w, h); return x.getImageData(0, 0, w, h); };
+  try { const pic = read(im), F = det.faces; let mask = null;
+    if (F.length || det.info.people) { const d = read(det.seg).data; mask = new Uint8Array(w*h); for (let i = 0; i < mask.length; i++) mask[i] = d[i*4] > 150 ? 1 : 0;
+      for (const f of F) { const a = f[50], b = f[280], X = (a[0]+b[0])/2*w, Y = (a[1]+b[1])/2*h, R = Math.max(1, Math.hypot((a[0]-b[0])*w, (a[1]-b[1])*h)*.55); for (let j = Math.max(0, Y-R|0); j <= Math.min(h-1, Y+R); j++) for (let i = Math.max(0, X-R|0); i <= Math.min(w-1, X+R); i++) if (Math.hypot(i-X, j-Y) <= R) mask[j*w+i] = 1; } }
+    const { ids, say } = Presets.suggest(pic, mask, F.length > 0); r = { ids, say }; } catch (e) { console.warn(e); r = { ids:['provia', 'astia', 'japan', 'j_film', 'seoul', 'k_cafe', 'clear', 'portra400'], say:[] }; }
+  c.width = 0; fits.set(b0.det, r); return r;
+}
 function presetPanel(strip, list, hint) {
-  const own = { 'Yêu thích':loc.fav, 'Gần đây':loc.rec }[group], L = own ? ['none', ...own].map(id => Presets.list.find(p => p.id === id)) : Presets.list.filter(p => p.id === 'none' || group === 'Tất cả' || p.group === group);
+  const fit = group === FIT && fitting(), own = fit ? fit.ids : { 'Yêu thích':loc.fav, 'Gần đây':loc.rec }[group], L = own ? ['none', ...own].map(id => Presets.list.find(p => p.id === id)) : Presets.list.filter(p => p.id === 'none' || group === 'Tất cả' || p.group === group);
+  if (fit) hint(fit.say.length ? `Chọn theo ảnh này: ${fit.say.join(', ')}.` : 'Chọn theo màu và ánh sáng của ảnh này.');
   if (own && !own.length) hint(group === 'Gần đây' ? 'Bộ lọc vừa dùng sẽ nằm ở đây.' : 'Chọn một bộ lọc rồi bấm ngôi sao để giữ ở đây.');
   if (S.preset !== 'none') list.push({ k:'presetAmt', label:'Độ đậm bộ lọc', def:1, get:() => S.presetAmt, set:v => S.presetAmt = v });
   for (const p of L) {

@@ -474,3 +474,89 @@ window.Presets = {
   }
 };
 })();
+
+/* Hợp ảnh này: chọn khoảng mười bộ lọc cho ảnh đang mở, tính ngay trên máy từ một bản thu nhỏ.
+   Mỗi kiểu ảnh có sẵn danh sách ứng viên, cái hay hơn đứng trước; sau đó tô thử lên ít điểm ảnh, bỏ cái làm cháy sáng, bệt tối hoặc hỏng màu da */
+(function () {
+'use strict';
+const FOR = {
+  person:'astia pro400h proneg realace cnegs f_400hsun f_astiaspr provia nneg c200 j_film japan j_school j_nara j_kamakura k_milk k_glow k_cafe rose seoul k_peach k_drama k_bukchon k_photobooth k_greige k_nami k_canola d_cuaso d_remtrang clear d_phonang d_bongram d_vuonxanh d_maingoi c_nangtho glass soft silk honey cream peach c_banhmat studio portra400 portra160 k400',
+  back:'pro400h natura f_400hsun cnegs astia eterna nneg pronegs f_nnsummer j_film japan j_nara j_kamakura j_natsu k_milk k_glow k_hangang k_cafe k_drama d_bongram d_remtrang d_cuaso s_nguocsang s_sommai goldenh s_suongvang d_nangxien d_tanmu soft glass c_nangtho silk portra400 p_keo1 k400',
+  night:'natura f_superia1600 eterna cneg cchromec realace f_cndusk superia provia j_shinjuku j_konbini j_izakaya j_ramen j_ame k_hongdae k_itaewon k_soju k_stage k_mv nightclear n_mobong citylight n_datreo night n_neonngoc n_neonhong bluehour n_flash purple n_denvang n_muadem n_chodem cs800 portra800 p_vision500 hk90 cine',
+  lamp:'f_pronwarm natura proneg eterna pronegs astia cneg cnegs realace provia j_konbini j_film japan j_izakaya j_showa k_milk k_cafe k_drama k_greige k_soju seoul n_denvang t_phongngu t_cafego n_tungsten t_homestay t_bepsang t_denngu t_thuvien d_cuaso portra800 coffee cream latte p_vision500 nude soft',
+  food:'provia velvia100 astia c200 superia100 nneg cneg realace f_astiaspr j_konbini japan j_film j_izakaya j_showa k_cafe k_greige k_milk k_soju t_bepsang d_quannang t_cafego d_cuaso food fresh bakery a_flatlay grill a_street coffee k400 gold',
+  green:'velvia100 provia superia c200 f_astiaspr superia100 pro400h cneg realace eterna j_film j_natsu j_nara j_rung japan j_uji j_kamakura seoul k_nami k_jeju k_hangang k_drama d_vuonxanh d_lanon clear d_nangxien d_bongram d_rungnhietdoi s_sommai rice mountain spring m_locbiec portra400 ektar dalat matcha',
+  sky:'provia velvia100 velvia cchrome f_eternasea f_ccsummer astia superia100 f_cnnoon j_film j_natsu japan j_kamakura j_fuji j_okinawa k_hangang k_jeju seoul k_drama clear d_phonang d_buucanh summer d_giolong d_vuonxanh mountain ektar portra160 greece vivid l_alps',
+  sea:'f_eternasea provia astia f_ccsummer f_400hsun velvia100 j_okinawa j_eki j_kamakura j_film k_jeju k_hangang d_cattrang clear d_quannang ocean maldives l_phuquoc greece',
+  sunset:'nneg f_cndusk f_eternadusk velvia100 cneg f_velautumn f_veldawn provia f_nnsummer j_nara j_kamakura j_showa j_natsu j_eki k_drama k_hangang k_canola seoul sunset goldenh s_nangcuoi s_maytim s_mayhong s_sommai s_xanhcam dusk s_phimchieu s_anhtat gold k400 romance portra400',
+  dull:'realace provia cchrome f_400hsun cneg velvia100 c200 superia100 cchromew pro400h japan j_film j_kyoto j_ajisai j_kamakura seoul k_drama k_cafe k_bukchon k_milk d_nhieumay d_tanmu clear d_phonang d_betong d_bongram m_thuhanoi rain m_amu nordic portra400 k400',
+  any:'provia astia realace cneg cnegs pro400h nneg c200 japan j_film j_kamakura j_nara seoul k_drama k_cafe k_milk k_bukchon k_greige clear d_phonang d_cuaso d_bongram portra400 k400 portra160 gold ultramax'
+};
+const SAY = { person:'có người', back:'ngược sáng', night:'ảnh tối', lamp:'ánh vàng', green:'nhiều cây xanh', sky:'có trời xanh', sunset:'nắng chiều', dull:'ánh sáng dịu' };
+const KIND = { 'Fujifilm':'F', 'Nhật Bản':'J', 'Hàn Quốc':'K', 'Ban ngày':'T', 'Hoàng hôn':'T', 'Ban đêm':'T', 'Trong nhà':'T' };
+const { list, apply } = window.Presets, ramp = (x, a, b) => Math.min(1, Math.max(0, (x-a)/(b-a))), lum = c => .299*c[0]+.587*c[1]+.114*c[2];
+const hue = ([r, g, b]) => { const a = Math.max(r, g, b), d = a-Math.min(r, g, b); if (d < .004) return 0; const h = 60*(a === r ? (g-b)/d : a === g ? (b-r)/d+2 : (r-g)/d+4); return h > 180 ? h-360 : h; }, sat = c => { const a = Math.max(...c); return a < .01 ? 0 : 1-Math.min(...c)/a; };
+const fleshy = c => { const h = hue(c), s = sat(c), l = lum(c); return h > 4 && h < 34 && s > .16 && s < .68 && l > .12 && l < .92; };
+/* màu da đo theo Lab: [độ sáng, độ đậm, góc màu]; da thật dù sáng hay sẫm đều có góc khoảng 40 đến 72 độ */
+const lab = c => { const [r, g, b] = c.map(x => x <= .04045 ? x/12.92 : ((x+.055)/1.055)**2.4), f = t => t > .008856 ? Math.cbrt(t) : 7.787*t+16/116, y = f(.2126*r+.7152*g+.0722*b), A = 500*(f(.4339*r+.3762*g+.1899*b)-y), B = 200*(y-f(.0177*r+.1095*g+.8729*b)); return [116*y-16, Math.hypot(A, B), Math.atan2(B, A)*57.3]; };
+const off = h => Math.max(0, 40-h, h-72);
+
+/* im: bản thu nhỏ; mask: 1 là da, chỉ có khi đã nhận diện được người; people: có người */
+function measure(im, mask, people) {
+  const { data:D, width:w, height:h } = im, n = w*h, C = new Array(n), Y = new Float32Array(n), z = Math.ceil(n/180), pts = [], tone = [];
+  let m = 0, sky = 0, blue = 0, green = 0, hot = 0, chroma = 0, mid = 0, rim = 0, midS = 0, rimS = 0, nm = 0, nr = 0, topL = 0, lowL = 0, topW = 0, topS = 0, nt = 0, nl = 0, guess = 0, dim = 0, cold = 0, shade = 0;
+  for (let i = 0; i < n; i++) {
+    const c = C[i] = [D[i*4]/255, D[i*4+1]/255, D[i*4+2]/255], l = Y[i] = lum(c), H = hue(c), s = sat(c), v = (i/w|0)/h, u = i%w/w; m += l; chroma += Math.max(...c)-Math.min(...c);
+    const cool = (H > 175 || H < -115) && s > .14 && l > .3; if (cool && v < .5) sky++; if (cool && v > .5) blue++; if (H > 62 && H < 170 && s > .18 && l > .1) green++; if (H > -12 && H < 62 && s > .38 && l > .15) hot++;
+    if (Math.abs(u-.5) < .26 && v > .26) { mid += l; midS += s; nm++; if (l < .3) shade++; } else { rim += l; rimS += s; nr++; if (l < .17) dim++; }
+    if (v < .4) { topL += l; topW += c[0]-c[2]; topS += c[0]-c[1]; nt++; if (l > .15 && c[2] > c[0]*.85) cold++; } else if (v > .65) { lowL += l; nl++; }
+    if (mask ? mask[i] : fleshy(c)) { tone.push(c); if (!mask) guess++; }
+  }
+  // lấy điểm thử rải đều theo độ sáng, để phần sáng nhất và tối nhất luôn có mặt
+  const O = Array.from(Y.keys()).sort((a, b) => Y[a]-Y[b]), q = t => Y[O[Math.min(n-1, n*t|0)]]; for (let i = z>>1; i < n; i += z) pts.push(C[O[i]]);
+  const top = O.slice(n*.8|0), lit = top.reduce((s, i) => s+(C[i][0]-C[i][2])/(Y[i]+.05), 0)/top.length; m /= n; chroma /= n; sky /= n/2; blue /= n/2; green /= n; hot /= n;
+  let dark = 0, bright = 0; for (const l of Y) { if (l < .16) dark++; if (l > .72) bright++; } dark /= n; bright /= n;
+  tone.sort((a, b) => lum(a)-lum(b)); const skin = tone.length/n, few = mask ? skin < .002 : guess/n < .12, tones = few ? [] : [.15, .5, .85].map(t => tone[tone.length*t|0]);
+  const M = { mean:m, dark, bright, chroma, lit, skin, pts, tones, people:people || !!mask && !few, sure:!!mask && !few, p5:q(.05), p95:q(.95) }, W = M.w = {}, face = M.sure ? Math.max(lum(tones[1]), .75-.6*shade/nm) : mid/nm, gap = rim/nr-face, drop = topL/nt-lowL/nl;
+  W.person = people || M.sure ? 1 : 0;
+  W.night = ramp(dim/nr, .4, .6)*ramp(m, .36, .28)*ramp(bright, .22, .1);
+  W.back = (M.sure ? 1 : .6)*ramp(gap, .14, .28)*ramp(face, .46, .33)*ramp(q(.9), .55, .75)*(1-W.night);
+  W.sunset = ramp(cold/nt, .1, .25)*ramp(topS/nt, .04, .12)*ramp(lit, .15, .3)*ramp(drop, .08, .22)*ramp(topL/nt, .3, .42)*(1-W.night);
+  W.sky = ramp(sky, .18, .45)*(1-W.night); W.sea = W.sky*ramp(blue, .4, .65); W.green = ramp(green, .16, .4)*(1-W.night*.8);
+  W.lamp = ramp(lit, .2, .42)*ramp(q(.95), .3, .45)*(1-W.sky)*(1-W.sunset)*(1-W.green*.7);
+  W.food = W.person ? 0 : ramp(hot, .2, .42)*ramp(midS/nm-rimS/nr, .04, .16)*(1-W.sky)*(1-W.sunset)*(1-W.night);
+  W.dull = ramp(chroma, .14, .07)*ramp(q(.9)-q(.1), .75, .5)*ramp(m, .3, .42)*(1-W.sky)*(1-W.night)*(1-W.lamp);
+  W.back *= 1-.7*W.lamp;
+  const odd = Math.max(W.night, W.lamp, W.sunset); if (W.person) { W.person = 1-odd*.7; W.sky *= .75; W.green *= .75; }
+  W.any = .5-.35*Math.max(odd, W.sky, W.green, W.food, W.dull, W.person); return M;
+}
+
+/* chấm một bộ lọc; null là không hợp */
+function judge(p, M, weight) {
+  const W = M.w, n = M.pts.length, out = [], a = { m:0, v:0, hi:0, lo:0, ch:0, w:0, g:0 }, b = { m:0, v:0, hi:0, lo:0, ch:0, w:0, g:0 };
+  const add = (o, c) => { const l = lum(c), x = Math.max(...c); o.m += l/n; o.v += l*l/n; o.ch += (x-Math.min(...c))/n; o.w += (c[0]-c[2])/n; o.g += (c[0]+c[2]-2*c[1])/n; if (l > .955 || x > .996 || x > .5 && Math.min(...c) < .004) o.hi += 1/n; if (l < .02) o.lo += 1/n; };
+  for (const c of M.pts) { const r = apply(p, ...c); add(a, c); add(b, r); out.push(r); }
+  const hi = b.hi-a.hi, lo = b.lo-a.lo, ch = b.ch/(a.ch+.01), sd = Math.sqrt(b.v-b.m*b.m), sd0 = Math.sqrt(a.v-a.m*a.m), N = M.w.night;
+  if (hi > .035+.11*W.back || lo > .05 || a.ch > .03 && ch < .55) return null;
+  let s = weight*.55-Math.max(0, hi)*(4-3*W.back)-Math.max(0, lo)*3;
+  const want = N > .5 ? a.m*1.12+.015 : a.m+(.5-a.m)*(.3+.25*M.w.back); s -= Math.abs(b.m-want)*1.3+Math.abs(sd-Math.min(.27, Math.max(.17-.05*N, sd0)))*.9;
+  s -= Math.max(0, ch-1.4)*.35+Math.max(0, .82-ch)*.5; const cast = a.w*(1-.4*M.w.lamp); s -= Math.abs(b.w-cast)*.7+Math.max(0, Math.abs(b.g-a.g)-.02)*1.2;
+  // da: so với chính nó và với khoảng màu da thường gặp
+  for (const c of M.tones) { const [L0, C0, H0] = lab(c), [L1, C1, H1] = lab(apply(p, ...c)), turn = Math.abs(H1-Math.min(68, Math.max(46, H0))), worse = off(H1)-off(H0), k = C1/(C0+1), up = L1-L0;
+    if (M.sure && (worse > 2 || Math.abs(H1-H0) > (W.back > .5 ? 14 : 11) && off(H0) < 4 || k < .64 || k > 1.4-.15*W.lamp && C1 > 27 || up < (W.back > .5 ? -1 : -5.5) || up > (L0 < 45 && W.back > .5 ? 20 : 11) || L1 > Math.max(95, L0+1.5))) return null;
+    s -= (M.sure ? 1 : .5)*(Math.max(0, worse)*.02+turn*.006+Math.max(0, .85-k)*.7+Math.max(0, k-1.2)*.4+Math.max(0, -up-2)*.03+Math.max(0, up-7)*.03*(1-W.back))/2-W.back*Math.min(12, Math.max(-4, up))*.007; }
+  return { id:p.id, kind:KIND[p.group] || 'O', s, out };
+}
+const far = (A, B) => { let s = 0; for (let i = 0; i < A.length; i += 3) for (let j = 0; j < 3; j++) s += (A[i][j]-B[i][j])**2; return Math.sqrt(s/A.length); };
+
+window.Presets.suggest = (im, mask, people) => {
+  const M = measure(im, mask, people), W = M.w, w = {};
+  const noon = Math.max(W.night, W.lamp, W.sunset) < .5; // ảnh đêm, đèn vàng, chiều tà thì thôi gợi ý bộ lọc nắng ban ngày
+  for (const k in FOR) if (W[k] > .2) FOR[k].split(' ').forEach((id, i, L) => { if (!noon && /^(any|person|back)$/.test(k) && /^(d_|clear)/.test(id)) return; w[id] = Math.max(w[id] || 0, W[k]*(1-.35*i/L.length))+(w[id] ? .12*W[k] : 0); });
+  const L = list.filter(p => w[p.id]).map(p => judge(p, M, w[p.id])).filter(Boolean).sort((a, b) => b.s-a.s), got = [];
+  // xen kẽ các nhóm để mười cái không na ná nhau
+  const order = M.people || W.night > .5 || W.lamp > .5 ? 'FJKTOFKJTF' : 'FJTOKFOJTF';
+  for (const gap of [.045, .028, .016]) for (const k of gap > .04 ? order : 'FJKTO'.repeat(2)) { if (got.length > 9) break; const c = L.find(x => x.kind === k && !got.includes(x) && got.every(y => far(x.out, y.out) > gap)); if (c) got.push(c); }
+  return { ids:got.map(x => x.id), say:Object.keys(SAY).filter(k => k === 'person' ? M.people : W[k] > .54).map(k => SAY[k]).slice(0, 2), M };
+};
+})();

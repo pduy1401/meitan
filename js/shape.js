@@ -234,6 +234,8 @@ function faceOps(face, s, w, h, faces = []) {
   // độ nghiêng: một khoé lên, một khoé xuống; giữa môi, mũi và cằm đứng yên. Kéo phải: khoé bên phải ảnh lên
   if (g('mouthTilt')) for (const [i, d] of [[61,1],[291,-1]]) { const q = d*g('mouthTilt')*mw*.085; o.move(P[i], mw*.62, mw*.5, 0, q); o.move(mid(P[i], mc), mw*.3, mw*.5, 0, -q*.2); } // lệnh sau giữ cho môi nghiêng thẳng, không uốn chữ S
   if (g('smile')) smileOps(P, g('smile'), mw, o, g('mouthTilt'));
+  // cười thật thì mí dưới cũng nhấc nhẹ; mắt nhắm hay híp sẵn thì thôi
+  if (g('smile') > 0) for (const [lo, up, a, b] of [[145,159,33,133], [374,386,362,263]]) { const e = dist(P[a], P[b]), open = dist(P[lo], P[up])/(e+1e-6), q = g('smile')**1.4*e*.05*Math.min(1, Math.max(0, (open-.14)/.12)); if (q) o.move(P[lo], e*.62, e*.26, 0, -q); }
   return o.list;
 }
 
