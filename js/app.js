@@ -688,7 +688,7 @@ function go(d) {
   const n = hpos+d; if (n < 0 || n >= history.length) return;
   setBefore(false); hpos = n; if (entry) entry = history.indexOf(entry0) > n ? history[n] : entry0; hideShare(); restore(history[n]); panel(); draw(); syncBar(); keepSoon();
 }
-function syncBar() { const on = !!src && !busy && !opening && !working; $('#undo').disabled = !on || hpos <= 0; $('#redo').disabled = !on || hpos >= history.length-1; for (const i of ['#eye','#save','#reset']) $(i).disabled = !on || (saving && i === '#save'); cmp.disabled = !on; }
+function syncBar() { const on = !!src && !busy && !opening && !working; $('#undo').disabled = !on || hpos <= 0; $('#redo').disabled = !on || hpos >= history.length-1; for (const i of ['#eye','#save','#reset']) $(i).disabled = !on || (saving && i === '#save'); cmp.disabled = !on; const q = $('#find'); if (q) q.disabled = !on; }
 
 /* ---------- Làm đẹp nhanh ---------- */
 function autoTargets() {
@@ -1541,6 +1541,27 @@ const HOME = [...TABS], after = (id, ...L) => HOME.splice(HOME.findIndex(t => t.
 after('erase', ...[['text', 'Chữ', 'M5 7.500V5h14v2.500M12 5v14M9 19h6'], ['sticker', 'Nhãn dán', 'M20 12.500V7a3 3 0 0 0-3-3H7a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h5.500zM20 12.500h-4.500a3 3 0 0 0-3 3V20M8.500 9v.01M14.500 9v.01M8.500 12.500c.8 1 1.700 1.400 2.800 1.500'], ['pen', 'Vẽ', 'M14.500 5.500l4 4L9 19l-5 1 1-5zM12.500 7.500l4 4M14 20h6'], ['hide', 'Che mờ', 'M4 4h16v16H4zM4 9.300h16M4 14.700h16M9.300 4v16M14.700 4v16']].map(([id, name, icon]) => ({ id, name, icon, go:() => layersOpen(id) })));
 HOME.push({ id:'collage', name:'Ghép ảnh', icon:'M4 4h7v16H4zM14 4h6v7h-6zM14 14h6v6h-6z', go:collageOpen });
 for (const t of HOME) { const b = btn('', t.name, t.icon); b.dataset.id = t.id; b.onclick = e => t.go ? t.go() : openTab(t.id, !e.detail); $('#tabs').append(b); }
+/* ---------- tìm công cụ (js/find.js) ----------
+   Danh sách lấy từ TABS, HOME, bộ lọc và các nút đang có nên công cụ mới tự có mặt. Ở đây chỉ mở đúng chỗ rồi nháy viền, không bật hay đổi gì trên ảnh */
+if (window.Find) {
+  const b = btn('', 'Tìm', 'M10.500 17a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13zM15.300 15.300L20.500 20.500'); b.id = 'find'; b.title = 'Tìm công cụ'; b.setAttribute('aria-label', 'Tìm công cụ'); b.disabled = true; $('.duo').prepend(b);
+  const pathOf = e => { const p = e.querySelector('path'); return p && p.getAttribute('d'); }, nameOf = e => e.getAttribute('aria-label') || e.textContent.trim(), disk = 'M12 4v11M7.500 10.500L12 15l4.500-4.500M4.500 19.500h15';
+  const list = () => Find.build({ tabs:TABS, home:HOME, icon:ICON, kinds:{ SHARP, FLASH, BLUR, LIGHT, SCENE, REGION }, hairs:HAIR, backs:[...BACKS, ...GRADS.map(n => [n])], ids:window.IdPhoto ? IdPhoto.SIZES.map(z => [z.name]) : [], sizes:SIZES.slice(1).map(z => [z[1]]), groups:GROUPS, presets:Presets.list, frame:window.Layers && (() => layersOpen('frame')),
+    btns:[...['open', 'undo', 'redo', 'reset', 'save', 'cmp', 'eye'].map(id => { const e = $('#'+id); return { id, name:nameOf(e), icon:pathOf(e) || disk, path:[e.closest('header') ? 'Thanh trên cùng' : 'Cạnh ảnh'] }; }), ...[...$('#saveMenu').children].filter(e => e.id && e.localName === 'button' && !e.hidden).map(e => ({ id:e.id, name:nameOf(e), icon:disk, menu:true, path:['Lưu ảnh'] }))] });
+  /* cuộn hàng nút (hoặc bảng dọc khi xoay ngang) tới nút rồi nháy viền; chờ một khung hình vì js/ui.js đưa bảng về đầu khi đổi mục */
+  const reveal = e => requestAnimationFrame(() => { if (!e.isConnected) return; const P = $('#panel'), S = e.closest('.strip,.subs'), mid = (a, z, o) => { const p = a.getBoundingClientRect(), q = o.getBoundingClientRect(); return p[z ? 'top' : 'left']+p[z ? 'height' : 'width']/2-q[z ? 'top' : 'left']-q[z ? 'height' : 'width']/2; };
+    if (S) S.scrollLeft += mid(e, 0, S); const p = e.getBoundingClientRect(), q = P.getBoundingClientRect(); if (P.contains(e) && !e.closest('.foot') && (p.top < q.top+50 || p.bottom > q.bottom-50)) P.scrollTop += mid(e, 1, P); e.classList.remove('found'); void e.offsetWidth; e.classList.add('found'); setTimeout(() => e.classList.remove('found'), 1900); });
+  const openTool = (t, keys) => {
+    if (!src || busy || opening || working || modal()) return;
+    if (t.btn) { if (t.menu) { saveMenu(); menuOpen(true); } const e = $('#'+t.btn); reveal(e); if (keys) e.focus({ preventScroll:true }); return; }
+    if (tab && tab !== t.tab) close(true); if (t.go) return t.go(); // rời mục đang mở như khi bấm Xong
+    if (t.sub != null) sub[t.tab] = t.sub; if (t.k) cur[t.tab+'/'+(sub[t.tab] || 0)] = t.k;
+    if (tab !== t.tab) openTab(t.tab); else { if (pend || live) commit(); panel(); layout(); } if (t.group) pickGroup(GROUPS.indexOf(t.group));
+    const P = $('#panel'), B = [...P.querySelectorAll('.strip button')], c = t.preset && P.querySelector(`.preset canvas[data-id="${t.preset}"]`), e = c ? c.parentNode : t.k ? B.find(x => x.dataset.k === t.k) : t.label ? B.find(x => x.textContent === t.label) : P.querySelector('.subs [aria-selected=true]');
+    if (e) { reveal(e); if (keys) e.focus({ preventScroll:true }); } else if (t.k && P.querySelector('.strip :is(.kind,.pill)')) toast(`Chọn một kiểu trước, thanh ${t.name} sẽ hiện ra.`); else if (t.k && !P.querySelector('.hint')) toast(`Không thấy rõ khuôn mặt nên chưa dùng được thanh ${t.name}.`);
+  };
+  b.onclick = () => { if (!src || busy || opening || working || modal()) return; menuOpen(false); Find.open({ list:list(), back:b, go:openTool }); };
+}
 if ($('#collage0')) $('#collage0').onclick = collageOpen;
 const isImg = f => f.type.startsWith('image/') || /\.(hei[cf]|jpe?g|png|webp)$/i.test(f.name);
 let nextTab = ''; const pickFile = () => { nextTab = ''; $('#file').click(); };
