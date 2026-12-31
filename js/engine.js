@@ -271,8 +271,18 @@ void main(){
 
 #ifdef EXTRA
   if(uCt>.5){ // tạo khối: tối đi bằng chính màu da, sáng lên theo độ sáng của da nên da nào cũng hợp
-    vec2 q=texture(uContour,uv).rg*whole*(1.-m1.r)*(1.-smoothstep(.35,.8,texture(uHair,uv).r)); c*=exp(-q.r*vec3(.34,.48,.53)); float l=lum(c);
-    c+=q.g*(1.-l)*(c*.5+mix(uSkinRef,vec3(1.,.97,.92),.5)*.13); }
+    vec4 ct=texture(uContour,uv); vec2 q=ct.rg*whole*(1.-m1.r)*(1.-smoothstep(.35,.8,texture(uHair,uv).r)); c*=exp(-q.r*vec3(.34,.48,.53)); float l=lum(c);
+    c+=q.g*(1.-l)*(c*.5+mix(uSkinRef,vec3(1.,.97,.92),.5)*.13);
+    if(ct.b>.002||ct.a<.99){ // mỡ dưới hàm: dịu mảng sáng dưới hàm rồi phủ bóng mềm sát viền; chỉ trên da, chừa cổ áo, tóc, mép râu
+      vec2 e=exp2(uNeckLod+1.)/vec2(textureSize(uSrc,0)); vec3 b=vec3(0), m0=textureLod(uSrc,uv,max(0.,uNeckLod-1.)).rgb; float n=0., full=0., sk=0.;
+      for(int i=0;i<20;i++){ float t=float(i)*2.4; vec2 p=uv+vec2(cos(t),sin(t))*e*sqrt((float(i)+.5)/20.)*2.4; float ks=texture(uSeg,p).r*(1.-texture(uHair,p).r), k=(texture(uContour,p).b+.02)*(ks+.002); sk+=ks*(20.-float(i))/210.; b+=textureLod(uSrc,p,uNeckLod).rgb*k; n+=k; vec2 z=uv+(p-uv)*.12; full+=min(1.,texture(uSeg,z).r+texture(uHair,z).r); }
+      // sát tóc thì phủ tới tận chân tóc cho khỏi hở vệt sáng; sợi tóc tối thì đã chừa theo độ sáng
+      b/=n; vec3 px=textureLod(uSrc,uv,max(0.,1.+lodK)).rgb; float lb=max(lum(b),.02), l0=lum(m0), hr=texture(uHair,uv).r,
+        // mép cổ giáp nền: mặt nạ thô nên dựa thêm vào màu da để bóng phủ tới sát mép
+        rim=smoothstep(.05,.3,texture(uSeg,uv).r)*(1.-smoothstep(.05,.12,distance(px,b))), on=max(max(whole,rim),smoothstep(.02,.2,hr)*smoothstep(.45,.8,full*.05))*(1.-m1.r)*(1.-smoothstep(.45,.9,hr))*max(smoothstep(.3,.7,full*.05),rim)*smoothstep(.4,.75,lum(px)/lb);
+      // nếp gấp phía dưới: nâng nhẹ cho bằng da quanh đó, chừa mép cổ và chân tóc
+      c*=mix(vec3(1),clamp(b/max(m0,.02),1.,1.25),min(1.,(1.-ct.a)*2.)*whole*(1.-m1.r)*smoothstep(.65,.9,sk)*smoothstep(.4,.75,lum(px)/lb)*.85);
+      c*=mix(1.,min(1.,lb/max(l0,.02)),min(1.,ct.b*2.6)*on*.7); c*=exp(-ct.b*on*vec3(.29,.38,.42)); } }
 #endif
   // răng: chỉ lấy điểm sáng, ít bão hoà trong lòng miệng
   float mx=max(c.r,max(c.g,c.b)), mn=min(c.r,min(c.g,c.b));

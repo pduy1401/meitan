@@ -1,7 +1,7 @@
 (function () {
 'use strict';
 /* mạng chập chờn lúc cập nhật có thể trộn tệp cũ với tệp mới: tải lại cho khớp */
-if (!document.getElementById('deco') || !Shape.CONTOUR || !Shape.BOX || !Engine.GRAD || !Engine.HSL || !Shape.facing || !Engine.prototype.warm || !window.Draft || !window.Batch || (window.Layers && !Layers.current)) { let n = 2; try { n = +sessionStorage.mix || 0; sessionStorage.mix = n+1; } catch {} if (n < 2) setTimeout(() => Promise.allSettled([...document.scripts].map(x => x.src && fetch(x.src, { cache:'reload' }))).then(() => location.reload()), 1500); return; }
+if (!document.getElementById('deco') || !Shape.CT_KEYS || !Shape.BOX || !Engine.GRAD || !Engine.HSL || !Shape.facing || !Engine.prototype.warm || !window.Draft || !window.Batch || (window.Layers && !Layers.current)) { let n = 2; try { n = +sessionStorage.mix || 0; sessionStorage.mix = n+1; } catch {} if (n < 2) setTimeout(() => Promise.allSettled([...document.scripts].map(x => x.src && fetch(x.src, { cache:'reload' }))).then(() => location.reload()), 1500); return; }
 try { sessionStorage.removeItem('mix'); } catch {}
 const $ = s => document.querySelector(s), el = (t, c, txt) => { const e = document.createElement(t); if (c) e.className = c; if (txt != null) e.textContent = txt; return e; };
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -24,6 +24,7 @@ const ICON = {
   forehead:'M12 3.500c4 0 6 2.900 6 7s-2.500 10-6 10-6-5.900-6-10 2-7 6-7zM8 8.500h8M12 1v1.500',
   chinLen:'M12 3.500c4 0 6 2.900 6 7s-2.500 10-6 10-6-5.900-6-10 2-7 6-7zM12 16v7M10 21.500l2 1.500 2-1.500',
   chinSharp:'M6 4c0 7 2 12 6 17 4-5 6-10 6-17',
+  jowl:'M17 3v7.500c0 1.500-.6 2.700-1.700 3.700L11 18c-1 .9-2.300 1.200-3.500 1.200H5M20.500 13c0 3-1.500 5.500-4 7.500M20.500 13l-2 1.500M20.500 13l1.500 2',
   dchin:'M14 3c-5 0-8 2.500-8 6l-2 3.500L6 13c0 3 1 4.500 4 4.500l1 4M10 17.500c3 .5 5-1 6-3M12.500 20.500c2.500 0 4.500-1.500 5.500-4',
   noseSize:'M4 4l5 5M4 8V4h4M20 4l-5 5M16 4h4v4M4 20l5-5M8 20H4v-4M20 20l-5-5M20 16v4h-4',
   noseLen:'M12 3c0 5-5 9-5 12.500 0 2 2.500 3 5 2M19 5v14M17 7l2-2 2 2M17 17l2 2 2-2',
@@ -48,6 +49,7 @@ const ICON = {
   mouthSize:'M3 12c3-4 5.500-5 7-5 1 0 1.500.7 2 .7s1-.7 2-.7c1.500 0 4 1 7 5-2.500 3.500-5.500 5.500-9 5.500S5.500 15.500 3 12zM3 12c4 1.200 14 1.200 18 0',
   mouthWidth:'M3 12c3-4 5.500-5 7-5 1 0 1.500.7 2 .7s1-.7 2-.7c1.500 0 4 1 7 5-2.500 3.500-5.500 5.500-9 5.500S5.500 15.500 3 12zM3 12c4 1.200 14 1.200 18 0M4 21h16',
   lipBow:'M3 13l6-5 3 2.500L15 8l6 5c-3 3-6 4.500-9 4.500S6 16 3 13z',
+  mouthTilt:'M4 15.500c1.800-4.300 4-6 5.500-6.400 1-.3 1.600.2 2.100.1s.9-.9 1.900-1.200c1.500-.4 4.200 0 7.500 1-1.500 4-4 6.600-7.500 7.500s-6.700.4-9.500-1zM4 15.500c5-.6 12-2.500 17-6.500',
   smile:'M4 10c1.500 5 4.500 7.500 8 7.500s6.500-2.500 8-7.500M2.500 11L5 9.500M21.500 11L19 9.500',
   lipTint:'M12 3.500c3.500 4.200 6 7 6 10.400a6 6 0 0 1-12 0c0-3.400 2.500-6.200 6-10.400z',
   lipGloss:'M3 12c3-4 5.500-5 7-5 1 0 1.500.7 2 .7s1-.7 2-.7c1.500 0 4 1 7 5-2.500 3.500-5.500 5.500-9 5.500S5.500 15.500 3 12zM3 12c4 1.200 14 1.200 18 0M10 14.500h4',
@@ -141,10 +143,10 @@ const s = (k, label, scope, two) => ({ k, label, scope, lo:two });
 const TABS = [
   { id:'auto', name:'Tự động', icon:ICON.autoAmt },
   { id:'face', name:'Mặt', icon:'M12 3c4.200 0 6.500 3 6.500 7.500S15.500 21 12 21s-6.500-6-6.500-10.500S7.800 3 12 3zM9.500 10v.5M14.500 10v.5M9.800 15.500c1.300 1 3.100 1 4.400 0', face:true, lock:true, subs:[
-    ['Mặt', [s('natural','Tự nhiên','f'), s('balance','Cân đối','f'), s('slim','Má','f',1), s('jaw','Góc hàm','f',1), s('vface','Mặt chữ V','f'), s('vline','Cằm V-line','f'), s('dchin','Nọng cằm','f'), s('chinLen','Chiều dài cằm','f',1), s('chinSharp','Đầu cằm','f',1), s('cheek','Xương gò má','f',1), s('temple','Thái dương','f',1), s('forehead','Trán','f',1), s('faceSize','Cỡ mặt','f',1), s('headSize','Cỡ đầu','g',1)]],
+    ['Mặt', [s('natural','Tự nhiên','f'), s('balance','Cân đối','f'), s('slim','Má','f',1), s('jaw','Góc hàm','f',1), s('vface','Mặt chữ V','f'), s('vline','Cằm V-line','f'), s('dchin','Nọng cằm','f'), s('jowl','Mỡ dưới hàm','f'), s('chinLen','Chiều dài cằm','f',1), s('chinSharp','Đầu cằm','f',1), s('cheek','Xương gò má','f',1), s('temple','Thái dương','f',1), s('forehead','Trán','f',1), s('faceSize','Cỡ mặt','f',1), s('headSize','Cỡ đầu','g',1)]],
     ['Mắt', [s('eyeSize','Kích cỡ','f',1), s('eyeHeight','Chiều cao','f',1), s('eyeWidth','Chiều ngang','f',1), s('eyeDist','Khoảng cách','f',1), s('eyeTilt','Đuôi mắt','f',1), s('eyeInner','Khoé trong','f'), s('iris','Con ngươi','f',1), s('eyeBright','Sáng mắt','g')]],
     ['Mũi', [s('noseSize','Kích cỡ','f',1), s('noseLen','Độ dài','f',1), s('noseWing','Cánh','f',1), s('noseRoot','Gốc','f',1), s('noseBridge','Sống mũi','f',1), s('noseTip','Đầu mũi','f',1)]],
-    ['Môi', [s('mouthSize','Kích cỡ','f',1), s('mouthWidth','Bề ngang','f',1), s('lipUpper','Môi trên','f',1), s('lipLower','Môi dưới','f',1), s('lipBow','Môi chữ M','f',1), s('lipRoll','Môi lật','f'), s('smile','Cười mỉm','f',1), s('teeth','Trắng răng','g',1), s('teethTone','Tông răng','g',1)]],
+    ['Môi', [s('mouthSize','Kích cỡ','f',1), s('mouthWidth','Bề ngang','f',1), s('mouthTilt','Độ nghiêng','f',1), s('lipUpper','Môi trên','f',1), s('lipLower','Môi dưới','f',1), s('lipBow','Môi chữ M','f',1), s('lipRoll','Môi lật','f'), s('smile','Cười mỉm','f',1), s('teeth','Trắng răng','g',1), s('teethTone','Tông răng','g',1)]],
     ['Mày', [s('brow','Vị trí','f',1), s('browDist','Khoảng cách','f',1), s('browTilt','Đuôi mày','f',1)]]] },
   { id:'skin', name:'Da', icon:'M12 3c3.500 4.200 6 7.200 6 10.600A6 6 0 0 1 6 13.600C6 10.200 8.500 7.200 12 3zM9.300 14a2.800 2.800 0 0 0 2.700 2.800', subs:[
     ['Độ mịn', [s('smooth','Mịn da','g'), s('texture','Giữ vân da','g'), s('wrinkle','Xoá nhăn','g',1), s('dark','Quầng thâm','g'), s('shine','Bóng dầu','g')]],
@@ -240,11 +242,12 @@ const ensure = (k, v) => S.faces.forEach((f, i) => { if ((facePick < 0 || facePi
 /* ---------- vẽ ---------- */
 let queued = false, lastCt = '', lastMk = '', lastLut = null;
 function draw() { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; paint(); }); } }
+const skinMap = () => det.info.people && det.mask ? det.mask.canvas : null; // không nhận ra người thì khỏi dùng mặt nạ
 function warpOf(st, w, h) {
   const body = [], face = [], F = look(st.faces), near = seenFaces(), poses = det.poses.filter((_, i) => !det.goneP[i]);
   poses.forEach(p => body.push(...Shape.bodyOps(p, st.g, w, h))); near.forEach(f => body.push(...Shape.headOps(f, poses, st.g, w, h, near)));
   det.faces.forEach((f, i) => face.push(...Shape.faceOps(f, F[i] || {}, w, h, near)));
-  return { body, face, edge:Shape.edgeField(det.faces, F, w, h), lock:(st.g.lockBg ?? 1) > 0, lockS:near.length ? clamp(Math.max(...near.map(f => Shape.frame(f, w, h).fw))/Math.max(w, h)/.25, .15, 1) : 1, ...Shape.stretch(st.g, st.zones, h) };
+  return { body, face, edge:Shape.edgeField(det.faces, F, w, h, skinMap(), det.hair), lock:(st.g.lockBg ?? 1) > 0, lockS:near.length ? clamp(Math.max(...near.map(f => Shape.frame(f, w, h).fw))/Math.max(w, h)/.25, .15, 1) : 1, ...Shape.stretch(st.g, st.zones, h) };
 }
 const plainBack = st => !!st.id && st.g.bgNew === 1; // ảnh thẻ: nền trắng, xanh giữ đúng màu dù ảnh đang chỉnh màu
 function applyTo(E, st, w, h) {
@@ -257,7 +260,7 @@ function paint() {
   else {
     const mk = JSON.stringify(S.faces.map(f => MAKEUP.map(k => f[k])));
     if (mk !== lastMk) { const m = Shape.buildMakeup(det.faces, look(S.faces), src.width, src.height); engine.setMakeup(...m); for (const c of m) c.width = 0; lastMk = mk; }
-    const ct = JSON.stringify(S.faces.map(f => Shape.CONTOUR.map(k => f[k] || 0)));
+    const ct = JSON.stringify(S.faces.map(f => Shape.CT_KEYS.map(k => f[k] || 0)));
     if (ct !== lastCt) { const c = Shape.buildContour(det.faces, look(S.faces), src.width, src.height); engine.setContour(c); if (c) c.width = 0; lastCt = ct; }
     engine.hair = det.hair; engine.photo = photos.get(S.g.bgPhoto);
     if (S.preset !== lastLut) { engine.setLut(Presets.lut(S.preset)); lastLut = S.preset; }
@@ -1088,7 +1091,7 @@ async function again() {
 addEventListener('online', () => { if (src && det.failed) { late(); if (tab && !busy && !live && !stroke) panel(); } });
 async function detect(im, id) { try { await models(id); return id === shown ? await Detect.run(im) : null; } catch (e) { if (id !== shown) return null; if (e.message === 'skip') toast('Bạn chỉnh màu trước nhé. Tải xong, app tự bật phần mặt, da và dáng.'); else { console.error(e); toast('Chưa tải được bộ nhận diện khuôn mặt. Kiểm tra mạng rồi vào mục Mặt bấm Thử lại.'); } return { faces:[], poses:[], failed:true, ...Detect.analyse(im, [], null) }; } }
 /* tính sẵn vùng viền từng khuôn mặt lúc rảnh, để lần kéo Má đầu tiên không khựng */
-function warm(id) { const B = base; const pre = () => { if (id !== shown) return; if (live) setTimeout(pre, 800); else engine.warm(['retouchX','bgpre','bokeh','bgmix']); }; setTimeout(pre, 500); B.det.faces.forEach((f, i) => setTimeout(() => { if (id === shown && B === base && !stroke && !live) Shape.edgeField(B.det.faces, B.det.faces.map((_, j) => j === i ? { slim:.01 } : {}), src.width, src.height); }, 300+i*250)); }
+function warm(id) { const B = base; const pre = () => { if (id !== shown) return; if (live) setTimeout(pre, 800); else engine.warm(['retouchX','bgpre','bokeh','bgmix']); }; setTimeout(pre, 500); B.det.faces.forEach((f, i) => setTimeout(() => { if (id === shown && B === base && !stroke && !live) Shape.edgeField(B.det.faces, B.det.faces.map((_, j) => j === i ? { slim:.01 } : {}), src.width, src.height, skinMap(), det.hair); }, 300+i*250)); }
 /* mở ảnh mới từ nút, kéo thả hoặc dán: hỏi trước khi bỏ các chỉnh sửa đang có */
 function openNew(f) { if (!f || modal()) return; if (src && (unsaved() || working || live) && !confirm('Mở ảnh mới? Các chỉnh sửa trên ảnh này sẽ mất.')) return; return open(f); }
 
