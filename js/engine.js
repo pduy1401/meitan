@@ -170,7 +170,7 @@ void main(){
 
 /* bản thường dùng cho mọi ảnh; bản X (bóng dầu, tạo khối, tóc) chỉ dịch khi dùng tới */
 const RETOUCH = `
-uniform sampler2D uSrc,uAB,uMean,uM1,uM2,uSeg,uTint,uMakeup,uNeck; uniform float uNeckLod;
+uniform sampler2D uSrc,uAB,uMean,uM1,uM2,uSeg,uTint,uMakeup,uNeck,uFill; uniform float uNeckLod;
 uniform vec2 uSegPx; uniform float uLipMean; uniform vec3 uSkinRef;
 uniform float smooth_,texture_,wrinkle,dark,even,white,warm,pink,sat,teeth,teethTone,eyeBright,flash,flashBg,flashShadow,flashTone;
 uniform vec3 uFlash; uniform float uAspect,uBase;
@@ -260,7 +260,8 @@ void main(){
   c = mix(c, k, whole*(1.-keep*.92));
 
   // nọng cằm: bỏ nếp sáng tối cỡ vừa ở dưới hàm rồi thêm bóng nhẹ cho đường hàm rõ
-  vec2 nk=texture(uNeck,uv).rg*whole;
+  // rim: mép cổ giáp nền, mặt nạ thô nên dựa thêm vào sắc da
+  vec3 nk=texture(uNeck,uv).rgb, c0=c; float rim=smoothstep(.03,.18,texture(uSeg,uv).r)*(1.-smoothstep(.1,.24,d))*nhl*(1.-m1.r); nk*=vec3(whole,whole,max(whole,rim)*like); // màu trung tính (áo trắng, ngọc trai, nền lem vào mép) thì chừa
   if(nk.r+nk.g>.004){ vec2 e=exp2(uNeckLod+1.)/vec2(textureSize(uSrc,0)); vec3 b=vec3(0),m0=textureLod(uSrc,uv,max(0.,uNeckLod-1.)).rgb; float n=0.;
     for(int i=0;i<20;i++){ float t=float(i)*2.4; vec2 q=uv+vec2(cos(t),sin(t))*e*sqrt((float(i)+.5)/20.)*2.4; vec3 z=textureLod(uSrc,q,uNeckLod).rgb; float l=lum(z);
       // chỉ lấy màu da quanh đó, nghiêng về phía sáng để lấp nếp tối
@@ -268,6 +269,8 @@ void main(){
     // giữ lại vân da nhỏ, thay phần sáng tối lớn bằng màu da đều
     c = mix(c, clamp(c-m0+b/max(n,1e-6),0.,1.), nk.r*.88);
     c *= 1.-nk.g*vec3(.17,.21,.23); }
+  // kéo quá nửa thanh: thay dần bằng sáng tối dựng lại từ da sạch quanh đó, chỉ nhân mức sáng nên vân da còn nguyên (1.6 = 2 x FILL trong js/shape.js)
+  if(nk.b>.002) c = mix(c, clamp(c0*exp((texture(uFill,uv).rgb-.50196)*1.6),0.,1.), nk.b);
 
 #ifdef EXTRA
   if(uCt>.5){ // tạo khối: tối đi bằng chính màu da, sáng lên theo độ sáng của da nên da nào cũng hợp
@@ -281,8 +284,8 @@ void main(){
         // mép cổ giáp nền: mặt nạ thô nên dựa thêm vào màu da để bóng phủ tới sát mép
         rim=smoothstep(.05,.3,texture(uSeg,uv).r)*(1.-smoothstep(.05,.12,distance(px,b))), on=max(max(whole,rim),smoothstep(.02,.2,hr)*smoothstep(.45,.8,full*.05))*(1.-m1.r)*(1.-smoothstep(.45,.9,hr))*max(smoothstep(.3,.7,full*.05),rim)*smoothstep(.4,.75,lum(px)/lb);
       // nếp gấp phía dưới: nâng nhẹ cho bằng da quanh đó, chừa mép cổ và chân tóc
-      c*=mix(vec3(1),clamp(b/max(m0,.02),1.,1.25),min(1.,(1.-ct.a)*2.)*whole*(1.-m1.r)*smoothstep(.65,.9,sk)*smoothstep(.4,.75,lum(px)/lb)*.85);
-      c*=mix(1.,min(1.,lb/max(l0,.02)),min(1.,ct.b*2.6)*on*.7); c*=exp(-ct.b*on*vec3(.29,.38,.42)); } }
+      c*=mix(vec3(1),clamp(b/max(m0,.02),1.,1.25),min(1.,(1.-ct.a)*2.)*(1.-nk.b)*whole*(1.-m1.r)*smoothstep(.65,.9,sk)*smoothstep(.4,.75,lum(px)/lb)*.85);
+      c*=mix(1.,min(1.,lb/max(l0,.02)),min(1.,ct.b*2.6)*on*.7*(1.-nk.b)); c*=exp(-ct.b*on*vec3(.29,.38,.42)*(1.-.6*nk.b)); } }
 #endif
   // răng: chỉ lấy điểm sáng, ít bão hoà trong lòng miệng
   float mx=max(c.r,max(c.g,c.b)), mn=min(c.r,min(c.g,c.b));
@@ -540,7 +543,7 @@ class Engine {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG16F, f.w, f.h, 0, gl.RG, gl.FLOAT, f.data); this._params(gl.TEXTURE_2D, gl.LINEAR, gl.LINEAR);
   }
   setMasks(m1, m2, seg, info) { this._float('dist', info.people ? seg.dist || (seg.dist = Shape.distField(seg.canvas)) : { w:1, h:1, data:new Float32Array(2) }); this._image('m1', m1); this._image('m2', m2); this._image('seg', seg.canvas); this.info = info; this.segPx = [1 / seg.canvas.width, 1 / seg.canvas.height]; this.dirty = true; }
-  setMakeup(tint, makeup, neck = Shape.mk(1, 1)) { this._image('neck', neck); this._image('tint', tint, { premult: true }); this._image('makeup', makeup, { premult: true }); this.dirty = true; }
+  setMakeup(tint, makeup, neck = Shape.mk(1, 1), fill = neck) { this._image('neck', neck); this._image('fill', fill); this._image('tint', tint, { premult: true }); this._image('makeup', makeup, { premult: true }); this.dirty = true; }
   /* mặt nạ tạo khối; null là không dùng */
   setContour(c) { this.hasCt = !!c; if (c) this._image('contour', c); this.dirty = true; }
   /* mặt nạ tóc, ảnh nền riêng: chỉ nạp lên card khi dùng tới */
@@ -568,7 +571,7 @@ class Engine {
     const split = !swap ? 0 : opt.plain ? 2 : warp.body.length || warp.face.length || warp.edge || (this.hasField && !opt.noField) ? 1 : 0; let back = null;
     if (this.dirty || key !== this.lastSkin) {
       this._pass(X ? 'retouchX' : 'retouch', R.f, this.w, this.h,
-        [['uSrc', T.src], ['uAB', this.f_ab.t], ['uMean', this.f_mean.t], ['uM1', T.m1], ['uM2', T.m2], ['uSeg', T.seg], ['uTint', T.tint], ['uMakeup', T.makeup], ['uNeck', T.neck], ...(X ? [['uContour', this.hasCt ? T.contour : T.neck], ['uHair', this._lazy('hair', this.hair)]] : [])],
+        [['uSrc', T.src], ['uAB', this.f_ab.t], ['uMean', this.f_mean.t], ['uM1', T.m1], ['uM2', T.m2], ['uSeg', T.seg], ['uTint', T.tint], ['uMakeup', T.makeup], ['uNeck', T.neck], ['uFill', T.fill], ...(X ? [['uContour', this.hasCt ? T.contour : T.neck], ['uHair', this._lazy('hair', this.hair)]] : [])],
         (u) => {
           gl.uniform2f(u.uSegPx, ...this.segPx); gl.uniform1f(u.uNeckLod, Math.max(0, Math.log2(this.blurPx*1.5)));
           gl.uniform1f(u.uLipMean, this.info.lipMean); gl.uniform3f(u.uFlash, ...(this.info.flash || [.5, .4, .7])); gl.uniform1f(u.uAspect, this.h / this.w); gl.uniform1f(u.uBase, base); gl.uniform3f(u.uSkinRef, ...this.info.skinRef);

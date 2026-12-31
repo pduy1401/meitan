@@ -7,7 +7,7 @@ let ready, ok = false, ever = false, off, used = false, runs = 0, idle;
 const board = () => { if (off == null) { off = false; try { const g = new OffscreenCanvas(1, 1).getContext('webgl2'); off = !!g; g.getExtension('WEBGL_lose_context').loseContext(); } catch {} } return off ? new OffscreenCanvas(1, 1) : document.createElement('canvas'); };
 /* điện thoại: ba mô hình chiếm chừng 270 MB nên trả lại khi lưu, khi ghép ảnh hoặc khi rảnh; mất mạng thì giữ vì có thể không tải lại được */
 const close = o => o && o.then(D => { for (const k in D) { const c = D[k].board; try { D[k].close(); } catch {} try { c.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext(); } catch {} } }, () => {});
-function free() { clearTimeout(idle); if (!used || runs || !(navigator.maxTouchPoints > 1) || !navigator.onLine) return; const o = ready; ready = null; ok = false; close(o); }
+function free() { clearTimeout(idle); if (!used || runs || !(navigator.maxTouchPoints > 1) || !navigator.onLine) return; const o = ready; ready = null; ok = false; close(o); const h = hand; hand = null; close(h); }
 const rest = () => { clearTimeout(idle); if (used && !runs) idle = setTimeout(free, 20000); };
 function load() {
   if (ready) return ready; const all = (async () => {
@@ -22,6 +22,34 @@ function load() {
   })();
   // tải quá 5 phút vẫn chưa xong thì coi như hỏng, để bấm Thử lại được
   return ready = Promise.race([all, new Promise((_, no) => setTimeout(no, 300000, new Error('models-slow')))]).then(D => { ok = ever = true; rest(); return D; }, e => { ready = null; close(all); throw e; });
+}
+/* bàn tay: mô hình riêng (8 MB), chỉ tải khi mở thanh Cỡ bàn tay hoặc mở lại ảnh có chỉnh phần này */
+let hand = null;
+function loadHand() {
+  if (hand) return hand; const all = (async () => {
+    const V = await import(CDN + '/vision_bundle.mjs'), fs = await V.FilesetResolver.forVisionTasks(CDN + '/wasm'), canvas = board();
+    const t = await V.HandLandmarker.createFromOptions(fs, { baseOptions: { modelAssetPath: M + 'hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task', delegate: 'CPU' }, runningMode: 'IMAGE', canvas, numHands: 8, minHandDetectionConfidence: .4, minHandPresenceConfidence: .5 });
+    t.board = canvas; return { hand: t };
+  })();
+  const p = hand = Promise.race([all, new Promise((_, no) => setTimeout(no, 300000, new Error('models-slow')))]).then(D => { rest(); return D; }, e => { if (hand === p) hand = null; close(all); throw e; }); return p;
+}
+/* 21 điểm mỗi bàn tay, theo 0..1 của ảnh, xếp từ trái sang phải. src: bản nhỏ để tìm cả ảnh; full: bản lớn để phóng to quanh cổ tay */
+async function hands(src, full, poses) {
+  used = true; runs++; clearTimeout(idle);
+  try {
+    const D = await loadHand(), W = src.width, H = src.height, d = (a, b) => Math.hypot(a[0]-b[0], a[1]-b[1]), out = [], px = L => L.map(p => [p[0]*W, p[1]*H]), size = P => Math.max(d(P[0], P[9]), d(P[5], P[17])*1.1), gap = (A, B) => A.reduce((s, p, i) => s+d(p, B[i]), 0)/A.length;
+    // vùng vuông tâm (x, y), nửa cạnh r, đổi ra n điểm ảnh
+    const look = (im, x, y, r, n) => { const k = im.width/W, t = Shape.mk(n, n), c = t.getContext('2d'); c.fillStyle = '#888'; c.fillRect(0, 0, n, n); c.imageSmoothingQuality = 'high'; c.drawImage(im, 0, 0, im.width, im.height, (r-x)*n/(2*r), (r-y)*n/(2*r), im.width/k*n/(2*r), im.height/k*n/(2*r)); const L = D.hand.detect(t).landmarks.map(l => l.map(p => [x-r+p.x*2*r, y-r+p.y*2*r])); t.width = 0; return L; };
+    const add = P => { const i = out.findIndex(Q => gap(P, Q) < Math.max(size(P), size(Q))*.45); if (i < 0) out.push(P); };
+    const n = Math.max(W, H); look(src, n/2, n/2, n/2, Math.min(1280, n)).forEach(add);
+    // tay nhỏ: đo lại trên bản phóng to cho chính xác
+    for (let i = 0; i < out.length; i++) { const P = out[i], s = size(P); if (s > n*.09) continue; const X = P.map(p => p[0]), Y = P.map(p => p[1]), x = (Math.min(...X)+Math.max(...X))/2, y = (Math.min(...Y)+Math.max(...Y))/2, Q = look(full, x, y, s*1.9, 512).find(Q => gap(P, Q) < s*.4); if (Q) out[i] = Q; }
+    for (const p of poses) { const P = px(p); for (const [e, w, L] of [[13, 15, [17, 19]], [14, 16, [18, 20]]]) {
+      if (p[w][2] < .3 || p[w][0] < -.05 || p[w][0] > 1.05 || p[w][1] < -.05 || p[w][1] > 1.05) continue; const m = Shape.mid(P[L[0]], P[L[1]]), r = Math.max(d(P[e], P[w])*.6, d(P[11], P[12])*.3, d(P[w], m)*2, 20); if (out.some(Q => d(Q[0], P[w]) < r*.35)) continue;
+      for (const k of [1, 1.7]) { const F = look(full, m[0], m[1], r*k, 512).filter(Q => d(Q[0], P[w]) < r*.9); F.forEach(add); if (F.length) break; } } }
+    return out.map(P => P.map(p => [p[0]/W, p[1]/H].map(v => Math.round(v*1e5)/1e5))).sort((a, b) => avg(a, 0)-avg(b, 0));
+  } catch (e) { const old = hand; hand = null; close(old); throw e; }
+  finally { runs--; rest(); }
 }
 const avg = (f, i) => f.reduce((s, p) => s + p[i], 0) / f.length;
 
@@ -156,5 +184,5 @@ function analyse(src, faces, seg) {
   if (faces.length) { const m = i => faces.reduce((t, f) => t+avg(f, i), 0)/faces.length, big = Math.max(...faces.map(f => Shape.frame(f, W, H).fw))/W; flash = [m(0), m(1), Math.min(1.6, Math.max(.6, big*4.5))]; }
   return { seg: seg || blank, info: { flash, skinRef: sd || [.85, .68, .58], lipMean: lips.length ? lips[lips.length>>1] : .45, mean, rough: rn ? rough/rn : .03 } };
 }
-window.Detect = { get loaded() { return ok; }, get ever() { return ever; }, get pending() { return !!ready && !ok; }, load, free, run: safeRun, analyse, hairOf };
+window.Detect = { loadHand, hands, get loaded() { return ok; }, get ever() { return ever; }, get pending() { return !!ready && !ok; }, load, free, run: safeRun, analyse, hairOf };
 })();
