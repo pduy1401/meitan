@@ -39,9 +39,9 @@ function faceOps(face, s, w, h, faces = []) {
   if (g('faceSize')) { let m = 1; for (const f of faces) if (f !== face) for (const i of OVAL) { const x = f[i][0]*w-c[0], y = f[i][1]*h-c[1]; m = Math.min(m, Math.hypot((x*u[0]+y*u[1])/(fw*1.15), (x*v[0]+y*v[1])/(fh*1.05))); }
     m = Math.max(.61, m); o.scale(c, fw*1.15*m, fh*1.05*m, -g('faceSize')*.24, -g('faceSize')*.24); }
   o.move(P[152], fw*.42, fh*.22, 0, g('chinLen')*fh*.07);
-  // nọng cằm: kéo phần dưới cằm lên và gom vào, giữ nguyên đầu cằm
-  if (g('dchin')) { const q = g('dchin'); o.move(add(P[152], v, fh*.16), fw*.6, fh*.22, 0, -q*fh*.065); o.move(P[152], fw*.35, fh*.09, 0, q*fh*.0145);
-    for (const [i, d] of [[150, 1], [379, -1]]) o.move(add(add(P[i], v, fh*.1), u, -d*fw*.14), fw*.24, fh*.11, d*q*fw*.05, 0); }
+  // nọng cằm: kéo phần dưới cằm lên và gom vào, giữ nguyên đầu cằm; mặt quay nghiêng thì gom hai bên ít lại để viền cổ không bị gợn
+  if (g('dchin')) { const q = g('dchin'), z = .2+.8*facing(face, w, h); o.move(add(P[152], v, fh*.16), fw*.6, fh*.22, 0, -q*fh*.065); o.move(P[152], fw*.35, fh*.09, 0, q*fh*.0145);
+    for (const [i, d] of [[150, 1], [379, -1]]) o.move(add(add(P[i], v, fh*.1), u, -d*fw*.14), fw*.24, fh*.11, d*q*z*fw*.05, 0); }
   o.move(P[10], fw*.6, fh*.26, 0, -g('forehead')*fh*.07);
   // mũi
   const nw = dist(P[129], P[358]);
@@ -103,18 +103,20 @@ function edgeBasis(face, faces, w, h, gw, gh) {
   // mặt quay nghiêng: bên khuất hẹp hơn nên dời ít hơn, tính theo khoảng cách tới đường giữa mặt
   const M = [10, 168, 2, 17, 152].map(i => P[i]), midX = y => { let i = 0; while (i < 3 && y > Y(M[i+1])) i++; const a = Y(M[i]), t = unit((y-a)/(Y(M[i+1])-a || 1)); return X(M[i])+(X(M[i+1])-X(M[i]))*t; };
   const half = HALF.map((L, s) => [10, 11, 12, 13].reduce((t, i) => t+Math.max(0, (s ? 1 : -1)*(X(P[L[i]])-midX(Y(P[L[i]])))), 0)), sum = (half[0]+half[1])/2 || 1;
+  // bên gần của mặt quay nghiêng (0 là nhìn thẳng, 1 là quay chừng 40 độ): bề ngang đo trên ảnh hẹp hơn mặt thật và viền hàm nằm trước cổ, nên bù thêm độ dời và tầm với; mức tối đa bù ít hơn để kéo nhiều thanh cùng lúc không xé viền cổ
+  const near34 = s => ease(((half[s]-half[1-s])/(sum*2)-.15)/.75);
   // môi, mũi, mắt đứng yên: càng tới gần độ dời càng tắt
   const keep = [LIP_OUT, NOSE, ...EYES.map(E => E.ring)].map(L => hull(L.map(i => P[i]))), core = (x, y) => { let q = 0; for (const K of keep) { const d = Math.max(1e-3, polyDist(K, x, y)/fw); q += 1/(d*d*d*d); } return fw/Math.sqrt(Math.sqrt(q)); };
   // mặt bên cạnh: không lấn sang, và chỗ hai má kề nhau thì dời ít lại để không xé ảnh
   const bx = p => [Math.min(...p.map(q => q[0])), Math.max(...p.map(q => q[0])), Math.min(...p.map(q => q[1])), Math.max(...p.map(q => q[1]))], me = bx(OVAL.map(i => P[i])), far = fw*.8;
   const near = faces.filter(f => f !== face && dist(P[1], [f[1][0]*w, f[1][1]*h]) > fw*.35).map(f => OVAL.map(i => [f[i][0]*w, f[i][1]*h])).filter(Q => { const b = bx(Q); return b[0] < me[1]+far && b[1] > me[0]-far && b[2] < me[3]+far && b[3] > me[2]-far; }), other = (x, y) => near.reduce((m, Q) => Math.min(m, polyDist(Q, x, y)), 1e9);
   const pts = [];
-  HALF.forEach((L, s) => { const Q = L.map(i => P[i]), n = Q.length-1, k = Math.max(.2, Math.min(1.12, half[s]/sum)), row = [];
-    for (let i = 0; i <= n*2; i++) { const t = i/2, p = at(Q, t/n), q = Math.max(0, other(...p)/(fw*.5)), g = k*q/Math.sqrt(Math.sqrt(1+q**4))*Math.min(1, core(...p)/(fw*.18));
+  HALF.forEach((L, s) => { const Q = L.map(i => P[i]), n = Q.length-1, k = Math.max(.2, Math.min(1.12, half[s]/sum)), z = near34(s), row = [];
+    for (let i = 0; i <= n*2; i++) { const t = i/2, p = at(Q, t/n), q = Math.max(0, other(...p)/(fw*.5)), g = k*(1+.55*z)*q/Math.sqrt(Math.sqrt(1+q**4))*Math.min(1, core(...p)/(fw*.18));
       const t0 = at(Q, Math.max(0, t-1.5)/n), t1 = at(Q, Math.min(n, t+1.5)/n), tx = (X(t1)-X(t0))*(s ? -1 : 1), ty = Y(t1)-Y(t0), l = Math.hypot(tx, ty) || 1;
       // hướng dời: ở má là ngang vào trong; xuống hàm và cằm thì nâng dần lên dọc theo cổ, nên cổ không bị thắt
-      const b = ease((t-9)/4), a = Math.max(0, tx/l), c = Math.max(0, ty/l), z = 3*ease((t-12)/3), dx = 1-b+b*c*c/(1+z*a), dy = -b*c*(a+z)/(1+z*a), d = s ? -1 : 1;
-      row.push([p[0], p[1], s, .34-.15*ease((t-11.5)/3.5), most(t)*g+1e-5, u[0]*d*dx+v[0]*dy, u[1]*d*dx+v[1]*dy, ...EK.map(e => { const [c, l, r] = EDGE[e], z = (t-c)/(t < c ? l : r); return Math.abs(z) >= 1 ? 0 : g*(.5+.5*Math.cos(Math.PI*z)); })]); }
+      const b = ease((t-9)/4), a = Math.max(0, tx/l), c = Math.max(0, ty/l), e = 3*ease((t-12)/3), dx = 1-b+b*c*c/(1+e*a), dy = -b*c*(a+e)/(1+e*a), d = s ? -1 : 1;
+      row.push([p[0], p[1], s, .34-(.15-.1*z)*ease((t-11.5)/3.5), most(t)*g*(1+.2*z)/(1+.55*z)+1e-5, u[0]*d*dx+v[0]*dy, u[1]*d*dx+v[1]*dy, ...EK.map(e => { const [c, l, r] = EDGE[e], j = /^(jaw|v)/.test(e) ? z : 0, x = (t-c)/(t < c ? l+(e === 'vline' ? 1.8*j : 0) : r*(1+.3*j)); return Math.abs(x) >= 1 ? 0 : g*(.5+.5*Math.cos(Math.PI*x)); })]); }
     pts.push(...(s ? row.reverse().slice(1, -1) : row)); });
   const N = pts.length, xs = Float64Array.from(pts, p => p[0]), ys = Float64Array.from(pts, p => p[1]), W = NE+7, flat = Float64Array.from(pts.flat()), q2 = new Float64Array(N), pad = fw*.36, cl = (a, m) => Math.max(0, Math.min(m, a));
   const x0 = cl(Math.floor((Math.min(...xs)-pad)/w*gw), gw), x1 = cl(Math.ceil((Math.max(...xs)+pad)/w*gw), gw), y0 = cl(Math.floor((Math.min(...ys)-pad)/h*gh), gh), y1 = cl(Math.ceil((Math.max(...ys)+pad)/h*gh), gh);
@@ -207,8 +209,24 @@ function distField(seg) {
   return { w, h, data:out };
 }
 
+/* điểm i của dáng người có thấy rõ và nằm trong (hoặc sát) ảnh không */
+const clear = (pose, i) => pose[i][2] > .45 && pose[i][0] > -.08 && pose[i][0] < 1.08 && pose[i][1] > -.08 && pose[i][1] < 1.08;
+/* cỡ đầu tính theo khuôn mặt, chỉ dùng khi người đó không thấy hai vai; thấy vai thì bodyOps đã lo nên không cộng hai lần */
+function headOps(face, poses, s, w, h, faces = []) {
+  const k = -(s.headSize || 0)*.24; if (!k) return [];
+  const { P, u, v, fw, fh } = frame(face, w, h), n = Math.max(fw, fh*.8), c = add(mid(P[10], P[152]), v, -fh*.08);
+  if (poses.some(p => clear(p, 11) && clear(p, 12) && dist(P[1], [p[0][0]*w, p[0][1]*h]) < n*.6)) return [];
+  // hai đầu sát nhau: chỉ rút tầm với về phía mặt bên cạnh, phía trống và đỉnh đầu giữ nguyên để tóc vẫn đi theo mặt
+  const near = faces.filter(f => f !== face).map(f => OVAL.map(i => sub([f[i][0]*w, f[i][1]*h], c))).map(Q => ({ Q, m:mid(Q[0], Q[18]) })).sort((a, b) => len(a.m)-len(b.m));
+  const l = near.length && len(near[0].m), a = l ? [near[0].m[0]/l, near[0].m[1]/l] : u, X = p => p[0]*a[0]+p[1]*a[1], Y = p => p[1]*a[0]-p[0]*a[1], r = [1.75, 1.75, 1.75, 1.75].map(q => q*n);
+  for (const { Q, m } of near) { const x = X(m), y = Y(m), F = Math.abs(x) >= Math.abs(y) ? X : Y, s = F(m) < 0 ? -1 : 1, i = (F === X ? 0 : 2)+(s < 0); r[i] = Math.min(r[i], Math.max(n*.875, Math.min(...Q.map(p => s*F(p))))); }
+  // hai phía đối nhau không lệch quá nhiều, để hai bên mặt thu đều; tâm vùng dời đi nhưng điểm đứng yên vẫn là giữa mặt
+  const [e, f, g, q] = r.map((x, i) => Math.min(x, r[i^1]+n*.35)), dx = (e-f)/2, dy = (g-q)/2;
+  return [pack([c[0]+a[0]*dx-a[1]*dy, c[1]+a[1]*dx+a[0]*dy], (e+f)/2, (g+q)/2, a, k, k, -dx*k, -dy*k)];
+}
+
 function bodyOps(pose, s, w, h) {
-  const g = k => s[k] || 0, P = pose.map(p => [p[0]*w, p[1]*h]), ok = i => pose[i][2] > .45 && pose[i][0] > -.08 && pose[i][0] < 1.08 && pose[i][1] > -.08 && pose[i][1] < 1.08;
+  const g = k => s[k] || 0, P = pose.map(p => [p[0]*w, p[1]*h]), ok = i => clear(pose, i);
   const X = [1, 0], o = collector(X);
   const S = mid(P[11], P[12]), sw = dist(P[11], P[12]), hs = dist(P[0], S), hips = ok(23) && ok(24), seen = ok(11) && ok(12);
   const H = hips ? mid(P[23], P[24]) : add(S, [0, Math.max(sw, hs)*1.5]), tl = dist(S, H), bw = seen ? Math.max(sw, tl*.5, hs*.9) : Math.max(sw, dist(P[23], P[24])*1.5);
@@ -433,5 +451,5 @@ function buildMakeup(faces, states, w, h) {
   });
   return [tint, mu, buildNeck(faces, states, w, h)];
 }
-window.Shape = { BOX:true, EK:EK.filter(k => k !== 'chinSharp'), edgeField, distField, facing, faceOps, bodyOps, stretch, buildMasks, buildMakeup, buildContour, CONTOUR, frame, dist, mid, mk, LIP_OUT, LIP_IN, OVAL };
+window.Shape = { BOX:true, EK:EK.filter(k => k !== 'chinSharp'), edgeField, distField, facing, faceOps, headOps, bodyOps, stretch, buildMasks, buildMakeup, buildContour, CONTOUR, frame, dist, mid, mk, LIP_OUT, LIP_IN, OVAL };
 })();

@@ -141,7 +141,7 @@ const s = (k, label, scope, two) => ({ k, label, scope, lo:two });
 const TABS = [
   { id:'auto', name:'Tự động', icon:ICON.autoAmt },
   { id:'face', name:'Mặt', icon:'M12 3c4.200 0 6.500 3 6.500 7.500S15.500 21 12 21s-6.500-6-6.500-10.500S7.800 3 12 3zM9.500 10v.5M14.500 10v.5M9.800 15.500c1.300 1 3.100 1 4.400 0', face:true, lock:true, subs:[
-    ['Mặt', [s('natural','Tự nhiên','f'), s('balance','Cân đối','f'), s('slim','Má','f',1), s('jaw','Góc hàm','f',1), s('vface','Mặt chữ V','f'), s('vline','Cằm V-line','f'), s('dchin','Nọng cằm','f'), s('chinLen','Chiều dài cằm','f',1), s('chinSharp','Đầu cằm','f',1), s('cheek','Xương gò má','f',1), s('temple','Thái dương','f',1), s('forehead','Trán','f',1), s('faceSize','Cỡ mặt','f',1)]],
+    ['Mặt', [s('natural','Tự nhiên','f'), s('balance','Cân đối','f'), s('slim','Má','f',1), s('jaw','Góc hàm','f',1), s('vface','Mặt chữ V','f'), s('vline','Cằm V-line','f'), s('dchin','Nọng cằm','f'), s('chinLen','Chiều dài cằm','f',1), s('chinSharp','Đầu cằm','f',1), s('cheek','Xương gò má','f',1), s('temple','Thái dương','f',1), s('forehead','Trán','f',1), s('faceSize','Cỡ mặt','f',1), s('headSize','Cỡ đầu','g',1)]],
     ['Mắt', [s('eyeSize','Kích cỡ','f',1), s('eyeHeight','Chiều cao','f',1), s('eyeWidth','Chiều ngang','f',1), s('eyeDist','Khoảng cách','f',1), s('eyeTilt','Đuôi mắt','f',1), s('eyeInner','Khoé trong','f'), s('iris','Con ngươi','f',1), s('eyeBright','Sáng mắt','g')]],
     ['Mũi', [s('noseSize','Kích cỡ','f',1), s('noseLen','Độ dài','f',1), s('noseWing','Cánh','f',1), s('noseRoot','Gốc','f',1), s('noseBridge','Sống mũi','f',1), s('noseTip','Đầu mũi','f',1)]],
     ['Môi', [s('mouthSize','Kích cỡ','f',1), s('mouthWidth','Bề ngang','f',1), s('lipUpper','Môi trên','f',1), s('lipLower','Môi dưới','f',1), s('lipBow','Môi chữ M','f',1), s('lipRoll','Môi lật','f'), s('smile','Cười mỉm','f',1), s('teeth','Trắng răng','g',1), s('teethTone','Tông răng','g',1)]],
@@ -241,8 +241,8 @@ const ensure = (k, v) => S.faces.forEach((f, i) => { if ((facePick < 0 || facePi
 let queued = false, lastCt = '', lastMk = '', lastLut = null;
 function draw() { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; paint(); }); } }
 function warpOf(st, w, h) {
-  const body = [], face = [], F = look(st.faces), near = seenFaces();
-  det.poses.forEach((p, i) => det.goneP[i] || body.push(...Shape.bodyOps(p, st.g, w, h)));
+  const body = [], face = [], F = look(st.faces), near = seenFaces(), poses = det.poses.filter((_, i) => !det.goneP[i]);
+  poses.forEach(p => body.push(...Shape.bodyOps(p, st.g, w, h))); near.forEach(f => body.push(...Shape.headOps(f, poses, st.g, w, h, near)));
   det.faces.forEach((f, i) => face.push(...Shape.faceOps(f, F[i] || {}, w, h, near)));
   return { body, face, edge:Shape.edgeField(det.faces, F, w, h), lock:(st.g.lockBg ?? 1) > 0, lockS:near.length ? clamp(Math.max(...near.map(f => Shape.frame(f, w, h).fw))/Math.max(w, h)/.25, .15, 1) : 1, ...Shape.stretch(st.g, st.zones, h) };
 }
