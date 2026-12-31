@@ -211,6 +211,8 @@ input[type=range]::-moz-range-thumb{width:var(--thumb);height:var(--thumb);borde
 .star{flex:none;background:none}.star svg{width:24px;height:24px}.star[aria-pressed=true]{color:var(--accent)}.star[aria-pressed=true] svg{fill:currentColor}
 .preset{position:relative}
 .preset.fav::after{content:"";position:absolute;top:5px;right:5px;width:18px;height:18px;border-radius:50%;background:#000a url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23fff'%3E%3Cpath d='M12 3.500l2.600 5.400 5.900.8-4.300 4.100 1.100 5.900-5.300-2.900-5.300 2.900 1.100-5.900L3.500 9.700l5.900-.8z'/%3E%3C/svg%3E") center/12px no-repeat}
+/* nút lấy màu ảnh mẫu: ô vuông như ảnh nhỏ của bộ lọc */
+.like svg{width:100%;height:auto;aspect-ratio:1;padding:29%;background:var(--fill);border-radius:12px;display:block}
 /* từng màu, đường cong, công thức của tôi */
 .hue{flex:none;position:relative;width:40px;min-height:var(--tap);padding:0;display:grid;place-items:center;background:none!important}
 .hue::before{content:"";width:28px;height:28px;border-radius:50%;background:var(--c)}

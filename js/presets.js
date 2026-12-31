@@ -433,6 +433,7 @@ function hsl2rgb(h, s, l) {
   return [f(0), f(8), f(4)];
 }
 function apply(p, r, g, b) {
+  if (p.mood) return moody(p.mood, r, g, b);
   if (p.hue) {
     let [h, s, l] = rgb2hsl(r, g, b), dh = 0, ds = 0, dl = 0; const sat = s * (1 - Math.abs(2 * l - 1));
     for (const k in p.hue) {
@@ -453,13 +454,43 @@ function apply(p, r, g, b) {
   const f = p.f || 0;
   return [clamp(r * (1 - f * 1.2) + f), clamp(g * (1 - f * 1.2) + f), clamp(b * (1 - f * 1.2) + f)];
 }
-const cache = {};
+
+/* ---------- màu lấy từ ảnh mẫu ----------
+   Cả công thức nằm ngay trong mã bộ lọc: 'mau1:' rồi 18 số, mỗi số hai chữ, nên bản dở, công thức, hoàn tác, mã chuyển máy giữ nó như một bộ lọc thường.
+   Số nào cũng chỉ chạy trong khoảng LIM, nên mã bị sửa cũng không ra màu quá tay. Thứ tự: đường sáng tối tại KX, ám màu [đỏ, xanh dương] vùng tối, giữa, sáng, độ đậm, rồi [xoay sắc, độ đậm] của xanh lá và xanh dương */
+const TAG = 'mau1:', KX = [0, .12, .3, .5, .7, .88, 1], LIM = [...KX.map(() => .16), ...Array(6).fill(.09), .35, 16, .25, 16, .25], Z = 647, isMood = /^mau1:[0-9a-z]{36}$/;
+const ramp = (x, a, b) => { x = clamp((x - a) / (b - a)); return x * x * (3 - 2 * x); };
+const pack = v => TAG + LIM.map((m, i) => Math.round(Z + Z * Math.max(-1, Math.min(1, v[i] / m))).toString(36).padStart(2, '0')).join('');
+/* đường sáng tối: luôn đi lên, độ dốc từ .45 đến 1.7 nên không bệt và không gãy khúc */
+function tone(d) {
+  const Y = KX.map((x, i) => clamp(x + d[i])), n = KX.length - 1; for (let i = 0; i <= n; i++) { const lo = i ? Y[i - 1] + .45 * (KX[i] - KX[i - 1]) : 0, hi = Math.min(i ? Y[i - 1] + 1.7 * (KX[i] - KX[i - 1]) : 1, 1 - .45 * (1 - KX[i])); Y[i] = Math.max(lo, Math.min(hi, Y[i])); }
+  const D = KX.slice(1).map((x, i) => (Y[i + 1] - Y[i]) / (x - KX[i])), T = KX.map((_, i) => !i ? D[0] : i === n ? D[n - 1] : 2 * D[i - 1] * D[i] / (D[i - 1] + D[i])), L = new Float32Array(1025);
+  for (let q = 0, i = 0; q <= 1024; q++) { const x = q / 1024; while (i < n - 1 && x > KX[i + 1]) i++; const h = KX[i + 1] - KX[i], t = (x - KX[i]) / h, u = 1 - t; L[q] = u * u * (1 + 2 * t) * Y[i] + t * t * (3 - 2 * t) * Y[i + 1] + h * t * u * (u * T[i] - t * T[i + 1]); }
+  return x => { x = clamp(x) * 1024; const i = Math.min(1023, x | 0); return L[i] + (L[i + 1] - L[i]) * (x - i); };
+}
+function unpack(id) {
+  if (typeof id !== 'string' || !isMood.test(id)) return null; const v = LIM.map((m, i) => (parseInt(id.substr(5 + i * 2, 2), 36) / Z - 1) * m); if (v.some((x, i) => x > LIM[i] + 1e-9)) return null;
+  return { id, name:'Màu ảnh mẫu', group:'', mood:{ v, f:tone(v), hue:{ g:[v[14], v[15], 0], b:[v[16], v[17], 0] } } };
+}
+/* giống màu da người (sáng hay sẫm đều được), 0 đến 1 */
+function flesh(r, g, b) { const mx = Math.max(r, g, b), d = mx - Math.min(r, g, b); if (mx !== r || d < .01) return 0; const h = 60 * (g - b) / d, s = d / mx; return ramp(h, -4, 7) * ramp(h, 50, 38) * ramp(s, .06, .17) * ramp(s, .88, .74) * ramp(mx, .03, .1); }
+function moody({ v, f, hue }, r, g, b) {
+  const l0 = lum(r, g, b), w = flesh(r, g, b), u0 = r - l0, v0 = b - l0; if (hue.g[0] || hue.g[1] || hue.b[0] || hue.b[1]) [r, g, b] = apply({ hue }, r, g, b);
+  r = f(r); g = f(g); b = f(b); const l = lum(r, g, b), sh = (1 - l) * (1 - l) * (.35 + .65 * Math.min(1, l * 5)), md = 2 * l * (1 - l), hi = l * l * (1 - .45 * ramp(l, .8, 1)), k = 1 + v[13] * (v[13] > 0 ? 1 - Math.min(1, (Math.max(r, g, b) - Math.min(r, g, b)) * 1.1) : 1);
+  let x = (r - l) * k + v[7] * sh + v[9] * md + v[11] * hi, y = (b - l) * k + v[8] * sh + v[10] * md + v[12] * hi;
+  // da: chỉ cho lệch sắc và đậm nhạt một chút so với da gốc, dù ảnh mẫu màu gì
+  const n0 = Math.hypot(u0, v0); if (w > 0 && n0 > .004) { const c = Math.max(.75, Math.min(1.3, (l + .1) / (l0 + .1))) ** .7, a = .08 * Math.tanh(Math.atan2(u0 * y - v0 * x, u0 * x + v0 * y) / .08), q = c * Math.exp(.15 * Math.tanh(Math.log((Math.hypot(x, y) + 1e-4) / n0 / c) / .15)), C = Math.cos(a) * q, S = Math.sin(a) * q; x += (u0 * C - v0 * S - x) * w; y += (u0 * S + v0 * C - y) * w; }
+  // quá khung màu thì bớt đậm chứ không cắt từng kênh, nên không cháy và không đổi sắc
+  const z = -(.299 * x + .114 * y) / .587, mx = Math.max(x, y, z), mn = Math.min(x, y, z), t = Math.min(1, mx > 0 ? (1 - l) / mx : 1, mn < 0 ? -l / mn : 1); return [clamp(l + x * t), clamp(l + z * t), clamp(l + y * t)];
+}
+const cache = {}, made = []; // made: mã ảnh mẫu đang giữ bảng màu, chỉ giữ vài cái
+const get = id => P.find(x => x.id === id) || unpack(id);
 window.Presets = {
-  list: P, apply,
+  list: P, apply, get, mood:{ pack, KX, LIM, flesh, is:id => !!unpack(id) },
   groups: ['Tất cả', 'Fujifilm', 'Nhật Bản', 'Hàn Quốc', 'Ban ngày', 'Hoàng hôn', 'Ban đêm', 'Chân dung', 'Phim', 'Điện ảnh', 'Du lịch', 'Phong cảnh', 'Mùa và thời tiết', 'Trong nhà', 'Đồ ăn', 'Tông màu'],
   lut(id) {
-    const p = P.find(x => x.id === id); if (!p || id === 'none') return null;
-    if (cache[id]) return cache[id];
+    const p = get(id); if (!p || id === 'none') return null;
+    if (cache[id]) return cache[id]; if (p.mood && made.push(id) > 4) delete cache[made.shift()];
     const N = window.LUT_N, d = new Uint8Array(N ** 3 * 4); let i = 0;
     for (let b = 0; b < N; b++) for (let g = 0; g < N; g++) for (let r = 0; r < N; r++) {
       const c = apply(p, r / (N - 1), g / (N - 1), b / (N - 1));
@@ -468,8 +499,8 @@ window.Presets = {
     return cache[id] = d;
   },
   thumb(id, src) {
-    const p = P.find(x => x.id === id), out = new ImageData(new Uint8ClampedArray(src.data), src.width, src.height), d = out.data;
-    if (id !== 'none') for (let i = 0; i < d.length; i += 4) { const c = apply(p, d[i] / 255, d[i + 1] / 255, d[i + 2] / 255); d[i] = c[0] * 255; d[i + 1] = c[1] * 255; d[i + 2] = c[2] * 255; }
+    const p = get(id) || P[0], out = new ImageData(new Uint8ClampedArray(src.data), src.width, src.height), d = out.data;
+    if (p.id !== 'none') for (let i = 0; i < d.length; i += 4) { const c = apply(p, d[i] / 255, d[i + 1] / 255, d[i + 2] / 255); d[i] = c[0] * 255; d[i + 1] = c[1] * 255; d[i + 2] = c[2] * 255; }
     return out;
   }
 };
@@ -499,7 +530,7 @@ const hue = ([r, g, b]) => { const a = Math.max(r, g, b), d = a-Math.min(r, g, b
 const fleshy = c => { const h = hue(c), s = sat(c), l = lum(c); return h > 4 && h < 34 && s > .16 && s < .68 && l > .12 && l < .92; };
 /* màu da đo theo Lab: [độ sáng, độ đậm, góc màu]; da thật dù sáng hay sẫm đều có góc khoảng 40 đến 72 độ */
 const lab = c => { const [r, g, b] = c.map(x => x <= .04045 ? x/12.92 : ((x+.055)/1.055)**2.4), f = t => t > .008856 ? Math.cbrt(t) : 7.787*t+16/116, y = f(.2126*r+.7152*g+.0722*b), A = 500*(f(.4339*r+.3762*g+.1899*b)-y), B = 200*(y-f(.0177*r+.1095*g+.8729*b)); return [116*y-16, Math.hypot(A, B), Math.atan2(B, A)*57.3]; };
-const off = h => Math.max(0, 40-h, h-72);
+const off = h => Math.max(0, 40-h, h-72); window.Presets.lab = lab;
 
 /* im: bản thu nhỏ; mask: 1 là da, chỉ có khi đã nhận diện được người; people: có người */
 function measure(im, mask, people) {
@@ -558,5 +589,59 @@ window.Presets.suggest = (im, mask, people) => {
   const order = M.people || W.night > .5 || W.lamp > .5 ? 'FJKTOFKJTF' : 'FJTOKFOJTF';
   for (const gap of [.045, .028, .016]) for (const k of gap > .04 ? order : 'FJKTO'.repeat(2)) { if (got.length > 9) break; const c = L.find(x => x.kind === k && !got.includes(x) && got.every(y => far(x.out, y.out) > gap)); if (c) got.push(c); }
   return { ids:got.map(x => x.id), say:Object.keys(SAY).filter(k => k === 'person' ? M.people : W[k] > .54).map(k => SAY[k]).slice(0, 2), M };
+};
+})();
+
+/* Lấy màu ảnh mẫu: so hai bản thu nhỏ rồi viết ra một công thức nhỏ (xem 'mau1:' ở trên). Chỉ so cách phân bố sáng tối và phần ám màu, không chép từng màu,
+   nên ảnh mẫu khác cảnh vẫn dùng được. Ảnh mẫu đọc xong là bỏ, không giữ lại */
+(function () {
+'use strict';
+const { mood:{ pack, KX, flesh }, get, apply } = window.Presets, clamp = (x, a, b) => Math.max(a, Math.min(b, x)), ramp = (x, a, b) => clamp((x-a)/(b-a), 0, 1), soft = (x, m) => m*Math.tanh(x/m);
+const QS = [.005, .04, .15, .3, .5, .7, .85, .96, .995], lab = window.Presets.lab, off = h => Math.max(0, 40-h, h-72);
+/* ảnh chụp màn hình hay ảnh có viền: bỏ các hàng, cột sát mép gần như chỉ có một màu trắng hoặc đen */
+function inner({ data:D, width:w, height:h }) {
+  const flat = (at, n) => { let a = 0, b = 0; for (let k = 0; k < n; k++) { const i = at(k)*4, x = Math.max(D[i], D[i+1], D[i+2]), y = Math.min(D[i], D[i+1], D[i+2]); if (x < 10) a++; else if (y > 247) b++; } return Math.max(a, b) > n*.9; };
+  let x0 = 0, x1 = w-1, y0 = 0, y1 = h-1; while (y0 < h*.4 && flat(k => y0*w+k, w)) y0++; while (y1 > h*.6 && flat(k => y1*w+k, w)) y1--; const n = y1-y0+1; while (x0 < w*.4 && flat(k => (y0+k)*w+x0, n)) x0++; while (x1 > w*.6 && flat(k => (y0+k)*w+x1, n)) x1--; return [x0, x1, y0, y1];
+}
+function look({ pic, mask, sure }) {
+  const { data:D, width:w } = pic, [x0, x1, y0, y1] = inner(pic), px = [];
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = y*w+x, r = D[i*4]/255, g = D[i*4+1]/255, b = D[i*4+2]/255, l = .299*r+.587*g+.114*b, mx = Math.max(r, g, b), c = mx-Math.min(r, g, b); px.push({ r, g, b, l, c, mx, u:r-l, v:b-l, k:mask && mask[i] ? 0 : sure ? 1 : 1-.6*flesh(r, g, b)*ramp(c/(mx+1e-6), .16, .3), s:mask ? !!mask[i] : !sure && flesh(r, g, b) > .7 }); }
+  const n = px.length, at = (f, t) => { const L = Float32Array.from(px, f).sort(); return L[Math.min(n-1, n*t|0)]; }, L = Float32Array.from(px, p => p.l).sort(), q = QS.map(t => L[Math.min(n-1, n*t|0)]);
+  // ám màu từng vùng sáng tối: nhìn chỗ gần như không màu là chính, cả vùng chỉ có một màu đậm thì tính nhẹ đi
+  const F = [l => (1-l)*(1-l), l => 2*l*(1-l), l => l*l].map(z => { let W = 0, N = 0, u = 0, v = 0, U = 0, V = 0, A = 0; for (const p of px) { const a = z(p.l), e = a*p.k, s = e*Math.exp(-((p.c/.2)**2)); W += a; A += e; N += s; u += s*p.u; v += s*p.v; U += e*p.u; V += e*p.v; }
+    const k = ramp(N/(W+1e-6), .05, .3), on = ramp(W/n, .01, .06); return [[u, U], [v, V]].map(([a, b]) => on*(k*a/(N+1e-6)+(1-k)*.6*b/(A+1e-6))); });
+  // độ đậm của phần không phải da; các ô sắc để biết ảnh có bị một màu chiếm hết không
+  const R = px.map(p => p.c/(p.mx+.15)), H = new Float32Array(12); let much = 0, sum = 0; const part = { g:[0, 0, 0, 0], b:[0, 0, 0, 0] };
+  for (let i = 0; i < n; i++) { const p = px[i]; if (p.c < .05) continue; const h = (60*(p.mx === p.r ? (p.g-p.b)/p.c : p.mx === p.g ? (p.b-p.r)/p.c+2 : (p.r-p.g)/p.c+4)+360)%360; H[h/30|0] += p.c; sum += p.c; if (R[i] > .2) much++;
+    for (const [o, a] of [[part.g, ramp(h, 60, 85)*ramp(h, 175, 150)], [part.b, ramp(h, 178, 203)*ramp(h, 262, 242)]]) { const e = a*ramp(R[i], .08, .2)*ramp(p.c, .05, .08); o[0] += e; o[1] += e*h*p.c; o[2] += e*p.c; o[3] += e*R[i]; } } // mép mờ dần: màu nằm giữa hai loại không nhảy qua lại
+  let top = 0; for (let i = 0; i < 12; i++) top = Math.max(top, H[i]+H[(i+1)%12]+H[(i+2)%12]); const S = R.filter((_, i) => px[i].k > .4).sort((a, b) => a-b), m = S.length;
+  // một màu: bỏ phần màu đi theo sáng tối rồi mà không còn gì
+  const B = Array.from({ length:12 }, () => [0, 0, 0]); for (const p of px) { const o = B[Math.min(11, p.l*12|0)]; o[0]++; o[1] += p.u; o[2] += p.v; }
+  return { px, q, F, sat:m > n*.05 ? (S[m*.5|0]+S[m*.85|0])/2 : null, one:ramp(top/(sum+1e-6), .82, .97)*ramp(much/n, .4, .75), gray:at(p => p.c, .97) < .022 || at(p => { const o = B[Math.min(11, p.l*12|0)]; return Math.hypot(p.u-o[1]/o[0], p.v-o[2]/o[0]); }, .92) < .008,
+    part:Object.fromEntries(Object.entries(part).map(([k, o]) => [k, o[0] > n*.02 ? [o[1]/o[2], o[3]/o[0], ramp(o[0]/n, .02, .1)] : null])) };
+}
+/* nét sáng tối cần đổi tại các điểm KX. Cả ảnh sáng hơn hay tối hơn thường là do cảnh nên chỉ theo một ít, còn độ tương phản thì theo nhiều hơn */
+function bend(A, T) {
+  const D = QS.map((_, i) => A.q[i]-T.q[i]), e = D[4], base = soft(e*.45, .06), at = x => { const X = T.q; if (x <= X[0]) return D[0]; for (let i = 1; i < X.length; i++) if (x <= X[i]) return D[i-1]+(D[i]-D[i-1])*(x-X[i-1])/(X[i]-X[i-1]+1e-6); return D[8]; };
+  const d = KX.map(x => base*4*x*(1-x)+soft((at(x)-e)*.6, .08)), s = d.map((v, i) => i && i < 6 ? (d[i-1]+2*v+d[i+1])/4 : v);
+  // đen phai, trắng dịu: chỉ tính khi ảnh mẫu có chỗ đủ tối, đủ sáng để biết
+  const up = o => clamp(o.q[0]-.02, 0, .09)*ramp(o.q[1], .42, .24), down = o => clamp(.985-o.q[8], 0, .08)*ramp(o.q[8], .62, .78)*ramp(o.q[7], .5, .65); s[0] = Math.max(0, up(A)-up(T)); s[6] = -Math.max(0, down(A)-down(T)); s[1] = Math.max(s[1], -.035); return s;
+}
+/* màu ra đúng như trên ảnh: bảng tra chỉ có LUT_N nấc nên màu tối nằm giữa hai nấc bị pha, phải thử theo cách đó */
+function via(p, C) { const N = window.LUT_N-1, i = C.map(x => Math.min(N-1, x*N|0)), f = C.map((x, k) => x*N-i[k]), o = [0, 0, 0]; for (let m = 0; m < 8; m++) { const e = [m&1, m>>1&1, m>>2], w = e.reduce((a, x, k) => a*(x ? f[k] : 1-f[k]), 1); if (w) apply(p, ...i.map((x, k) => (x+e[k])/N)).forEach((x, k) => { o[k] += w*x; }); } return o; }
+/* from: ảnh mẫu, to: ảnh đang chỉnh; mỗi cái là { pic: bản thu nhỏ, mask: 1 là da hoặc null khi không có người, sure: đã nhận diện được nên tin được mask }. Trả { id, one, same } hoặc null nếu ảnh mẫu đen trắng hay chỉ có một màu */
+window.Presets.sample = (from, to) => {
+  const A = look(from), T = look(to); if (A.gray) return null; const kd = 1-A.one*(.4+.35*ramp(A.sat || 0, .56, .64)), ga = 1-.55*A.one, gt = 1-.55*T.one, v = Array(18).fill(0), d = bend(A, T);
+  // khử bớt màu có sẵn của ảnh thì làm nhẹ hơn thêm màu, kẻo hoàng hôn hay ánh đèn thành xám đục
+  for (let z = 0; z < 3; z++) { const [e, f] = A.F[z].map(x => x*ga), [g, h] = T.F[z].map(x => x*gt), a = e-g, b = f-h, n = Math.hypot(a, b), k = n > 1e-4 ? soft(n*1.1, .075)*kd*(.4+.6*Math.min(1, Math.hypot(e, f)/(Math.hypot(g, h)+1e-6)))/n : 0; v[7+z*2] = a*k; v[8+z*2] = b*k; }
+  if (A.sat != null && T.sat != null) { const s = ((A.sat+.05)/(T.sat+.05))**.65-1; v[13] = clamp(s, -.28, .28)*(s > 0 ? kd : 1-.6*T.one); } // ảnh đang chỉnh toàn một tông (hoàng hôn, rừng, biển) là do cảnh, đừng khử mất
+  for (const [k, i] of [['g', 14], ['b', 16]]) { const a = A.part[k], t = T.part[k]; if (a && t) { const w = kd*Math.min(a[2], t[2]); v[i] = soft((a[0]-t[0])*.6, 13)*w; v[i+1] = clamp((((a[1]+.05)/(t[1]+.05))**.5-1-v[13])*.6, -.18, .18)*w; } }
+  // thử lên da của ảnh này: tối đi, cháy lên hay lệch khỏi màu da thật thì bớt lại
+  const skin = T.px.filter(p => p.s), tones = skin.length > T.px.length*.004 ? (skin.sort((a, b) => a.l-b.l), [.1, .3, .5, .7, .9].map(t => skin[skin.length*t|0])) : [];
+  const make = (kt, kc) => { const w = v.map((x, i) => i < 7 ? d[i]*kt : x*kc); w[6] -= .55*Math.max(0, w[11], w[12], -(.299*w[11]+.114*w[12])/.587); return pack(w); };
+  const fine = (id, color) => { const p = get(id); return tones.every(c => { const [L0, C0, H0] = lab([c.r, c.g, c.b]), [L1, C1, H1] = lab(via(p, [c.r, c.g, c.b])); return color ? off(H1)-off(H0) < 1.5 && Math.abs(H1-H0) < 7 && C1 > C0*.78 && C1 < C0*1.24+1 : L1-L0 > -4.5 && L1-L0 < 9 && L1 < Math.max(95, L0+1.5); }); };
+  const K = [1, .85, .7, .55, .4, .25, .1], kt = K.find(k => fine(make(k, 0))) || 0, kc = K.find(k => fine(make(kt, k), true)) || 0, id = make(kt, kc), p = get(id);
+  let s = 0, n = 0; for (let i = 0; i < T.px.length; i += 7, n++) { const c = T.px[i], o = apply(p, c.r, c.g, c.b); s += Math.abs(o[0]-c.r)+Math.abs(o[1]-c.g)+Math.abs(o[2]-c.b); }
+  return { id, one:A.one > .5, same:s/n < .02 };
 };
 })();

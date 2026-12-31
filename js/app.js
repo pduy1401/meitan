@@ -1,7 +1,7 @@
 (function () {
 'use strict';
 /* mạng chập chờn lúc cập nhật có thể trộn tệp cũ với tệp mới: tải lại cho khớp */
-if (!document.getElementById('deco') || !Shape.CT_KEYS || !Shape.BOX || !Shape.seeNose || !Engine.GRAD || !Engine.HSL || !Shape.facing || !Engine.prototype.warm || !window.Draft || !Draft.collage || !window.Batch || (window.Layers && !Layers.current)) { let n = 2; try { n = +sessionStorage.mix || 0; sessionStorage.mix = n+1; } catch {} if (n < 2) setTimeout(() => Promise.allSettled([...document.scripts].map(x => x.src && fetch(x.src, { cache:'reload' }))).then(() => location.reload()), 1500); return; }
+if (!document.getElementById('deco') || !Shape.CT_KEYS || !Shape.BOX || !Shape.seeNose || !Engine.GRAD || !Engine.HSL || !Shape.facing || !Engine.prototype.warm || !Presets.mood || !window.Draft || !Draft.collage || !window.Batch || (window.Layers && !Layers.current)) { let n = 2; try { n = +sessionStorage.mix || 0; sessionStorage.mix = n+1; } catch {} if (n < 2) setTimeout(() => Promise.allSettled([...document.scripts].map(x => x.src && fetch(x.src, { cache:'reload' }))).then(() => location.reload()), 1500); return; }
 try { sessionStorage.removeItem('mix'); } catch {}
 const $ = s => document.querySelector(s), el = (t, c, txt) => { const e = document.createElement(t); if (c) e.className = c; if (txt != null) e.textContent = txt; return e; };
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -854,7 +854,8 @@ function panel() {
     const mix = mixed(d, e.k); if (mix && T.id === 'auto') opts.textContent = ''; if (mix) hint(d.scope === 'h' ? 'Mỗi tay đang một mức khác nhau. Kéo thanh này sẽ đặt lại cho tất cả.' : 'Mỗi mặt đang một mức khác nhau. Kéo thanh này sẽ đặt lại cho tất cả.');
     bar.append(slider({ ...d, nm:styled, def:z ? 0 : d.def, mix }, d.get || (() => getV(e)), d.set || (v => setV(e.scope, e.k, v)), mix ? panel : (styled || hues) && !d.free ? done : null));
     if (SIDED.has(d.k) && T.id === 'face') { const q = btn('side', SIDES[side]); q.title = 'Đổi giữa cả hai bên, bên trái và bên phải (tính theo ảnh)'; q.onclick = () => { side = { '':'L', L:'R', R:'' }[side]; panel(); }; q.classList.toggle('on', !!side); bar.append(q); } }
-  if (T.id === 'preset' && group !== MINE && S.preset !== 'none') { const on = loc.fav.includes(S.preset), b = btn('ico star', '', STAR); b.setAttribute('aria-pressed', on); b.setAttribute('aria-label', 'Yêu thích'); b.title = on ? 'Bỏ khỏi Yêu thích' : 'Thêm vào Yêu thích'; b.onclick = () => { loc.fav = on ? loc.fav.filter(x => x !== S.preset) : [S.preset, ...loc.fav]; keepLoc(); panel(); if (!on) toast('Đã thêm vào nhóm Yêu thích.'); }; bar.append(b); }
+  if (T.id === 'preset' && group !== MINE && Presets.mood.is(S.preset)) { const b = btn('ico star keep', '', 'M7 4h10v16l-5-4-5 4z'); b.setAttribute('aria-label', 'Lưu màu này'); b.title = 'Đặt tên và giữ trong Công thức của tôi'; b.onclick = () => { pickGroup(GROUPS.indexOf(MINE)); $('#panel .strip .item').click(); }; bar.append(b); }
+  else if (T.id === 'preset' && group !== MINE && S.preset !== 'none') { const on = loc.fav.includes(S.preset), b = btn('ico star', '', STAR); b.setAttribute('aria-pressed', on); b.setAttribute('aria-label', 'Yêu thích'); b.title = on ? 'Bỏ khỏi Yêu thích' : 'Thêm vào Yêu thích'; b.onclick = () => { loc.fav = on ? loc.fav.filter(x => x !== S.preset) : [S.preset, ...loc.fav]; keepLoc(); panel(); if (!on) toast('Đã thêm vào nhóm Yêu thích.'); }; bar.append(b); }
   // nút bỏ / nút xong
   const x = btn('ico no', '', 'M5 5l14 14M19 5L5 19'), y = btn('ico yes', '', 'M4 12.500l5.500 6L20 6'), S0 = el('div', 'subs');
   x.setAttribute('aria-label', 'Bỏ các chỉnh ở mục này'); x.title = 'Bỏ các chỉnh ở mục này'; y.setAttribute('aria-label', 'Xong'); y.title = 'Xong';
@@ -904,6 +905,20 @@ async function setBack(f) {
   if (id !== shown) { if (c) c.width = 0; working = false; if (!busy) B.hidden = true; panel(); syncBar(); return; }
   working = false; B.hidden = true; if (c) { photos.set(++photoN, c); S.g.bgNew = 6; S.g.bgPhoto = photoN; setBefore(false); commit(); draw(); } panel(); syncBar();
 }
+/* ---------- lấy màu ảnh mẫu ----------
+   Ảnh mẫu chỉ đọc thành một bản nhỏ, so màu xong bỏ ngay; giữ lại duy nhất mã công thức nhỏ (js/presets.js), dùng như một bộ lọc */
+const LIKE = 'Lấy màu ảnh mẫu', likeFile = backFile.cloneNode(); likeFile.id = 'likeFile'; document.body.append(likeFile); let mood = ''; // mood: màu lấy gần nhất, còn đó để đổi qua lại với bộ lọc khác
+likeFile.onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) takeMood(f); };
+async function takeMood(f) {
+  if (!src || busy || opening || working || modal()) return; if (pend || live) commit(); const id = shown, B = $('#busy'); let c, D, r, err; working = true; syncBar(); panel(); B.textContent = 'Đang đọc ảnh mẫu…'; B.hidden = false;
+  try {
+    const b = await decode(f, null, 4e5); c = toCanvas(b, 512); drop(b); await new Promise(q => setTimeout(q, 30));
+    if (id === shown) { if (Detect.loaded) try { D = await Detect.run(c); } catch (e) { console.warn(e); } if (id === shown) r = Presets.sample(tiny(c, D), tiny(src, det)); }
+  } catch (e) { console.error(e); err = e; } finally { for (const q of [c, D && D.seg, D && D.hair]) if (q) q.width = 0; }
+  working = false; if (id !== shown) { if (!busy) B.hidden = true; panel(); syncBar(); return; } B.hidden = true;
+  if (r) { mood = S.preset = r.id; S.presetAmt = 1; setBefore(false); commit(); draw(); } panel(); syncBar();
+  toast(err ? err.message === 'heic-net' ? 'Chưa tải được bộ đọc ảnh iPhone. Kiểm tra mạng rồi thử lại.' : 'Chưa đọc được ảnh mẫu này. Bạn thử ảnh khác nhé, ảnh đang chỉnh vẫn giữ nguyên.' : !r ? 'Ảnh mẫu đen trắng hoặc chỉ có một màu nên không lấy màu được. Bạn chọn ảnh khác nhé.' : r.same ? 'Màu hai ảnh đã gần giống nhau nên ảnh đổi rất ít.' : r.one ? 'Ảnh mẫu gần như chỉ có một màu nên app lấy màu nhẹ thôi.' : 'Đã lấy màu ảnh mẫu. Kéo thanh để chỉnh đậm nhạt, bấm dấu trang để lưu lại.');
+}
 const COLORS = { '#c2445a':'hồng đất', '#b3202f':'đỏ tươi', '#d96a5b':'cam đào', '#e06c8c':'hồng', '#a4474a':'đỏ nâu', '#7d2338':'đỏ mận', '#c97b6b':'nâu hồng', '#ee7f86':'hồng đào', '#f0937a':'cam', '#e56f95':'hồng sen', '#c9707a':'hồng đất' };
 const LOOK = {
   SCENE:['#2a2a2e','radial-gradient(circle,#fff8,transparent 70%),#a9a39c','linear-gradient(130deg,#ffdf9a,#7d6a4e 60%,#3f3a35)','linear-gradient(#ff8f6b,#d5617a 55%,#4b3a5c)','radial-gradient(circle at 50% 90%,#ffb765,#3a2415 70%)','linear-gradient(90deg,#ff2f8e,#241a3a 50%,#2f7bff)','repeating-linear-gradient(110deg,#f7e3bd 0 7px,#6f655a 7px 14px)','radial-gradient(circle,#f3e6d2 0 22%,#1c1a1a 62%)'],
@@ -931,22 +946,29 @@ try { const o = JSON.parse(localStorage.getItem('meitan-loc')) || {}; for (const
 /* xin trình duyệt đừng tự dọn dữ liệu đã lưu, mỗi lần mở trang xin một lần; được hay không cũng im lặng. Firefox trên máy tính sẽ hiện bảng hỏi nên bỏ qua */
 let stayed = false; function stay() { if (stayed) return; stayed = true; try { if (!/Firefox\//.test(navigator.userAgent)) navigator.storage.persist().catch(() => {}); } catch {} }
 const keepLoc = () => { try { localStorage.setItem('meitan-loc', JSON.stringify(loc)); stay(); return true; } catch { return false; } };
-function used(id) { if (id === 'none' || (group === 'Gần đây' && loc.rec.includes(id))) return; loc.rec = [id, ...loc.rec.filter(x => x !== id)].slice(0, 12); keepLoc(); } // đang xem nhóm này thì không xếp lại, kẻo nút chạy chỗ
+function used(id) { if (id === 'none' || Presets.mood.is(id) || (group === 'Gần đây' && loc.rec.includes(id))) return; loc.rec = [id, ...loc.rec.filter(x => x !== id)].slice(0, 12); keepLoc(); } // đang xem nhóm này thì không xếp lại, kẻo nút chạy chỗ
 /* bộ lọc hợp ảnh đang mở: chỉ tính khi mở nhóm này, nhớ theo từng khung ảnh nên xoá vết, làm nét hay hoàn tác không làm đổi chỗ */
 const fits = new WeakMap();
-function fitting() {
-  let b0 = base; while (b0.hd) b0 = b0.hd.from; let r = fits.get(b0.det); if (r) return r; const im = base.src0, k = 96/Math.max(im.width, im.height), w = Math.max(1, Math.round(im.width*k)), h = Math.max(1, Math.round(im.height*k)), c = Shape.mk(w, h), x = c.getContext('2d', { willReadFrequently:true });
+/* bản thu nhỏ để đọc màu, kèm chỗ nào là da khi thấy người. D: kết quả nhận diện, không có thì sure là false */
+function tiny(im, D, n = 160) {
+  const k = n/Math.max(im.width, im.height), w = Math.max(1, Math.round(im.width*k)), h = Math.max(1, Math.round(im.height*k)), c = Shape.mk(w, h), x = c.getContext('2d', { willReadFrequently:true });
   const read = s => { x.clearRect(0, 0, w, h); x.imageSmoothingQuality = 'high'; x.drawImage(s, 0, 0, w, h); return x.getImageData(0, 0, w, h); };
-  try { const pic = read(im), F = det.faces; let mask = null;
-    if (F.length || det.info.people) { const d = read(det.seg).data; mask = new Uint8Array(w*h); for (let i = 0; i < mask.length; i++) mask[i] = d[i*4] > 150 ? 1 : 0;
+  const pic = read(im), F = D ? D.faces : []; let mask = null;
+    if (D && (F.length || D.info.people)) { const d = read(D.seg).data; mask = new Uint8Array(w*h); for (let i = 0; i < mask.length; i++) mask[i] = d[i*4] > 150 ? 1 : 0;
       for (const f of F) { const a = f[50], b = f[280], X = (a[0]+b[0])/2*w, Y = (a[1]+b[1])/2*h, R = Math.max(1, Math.hypot((a[0]-b[0])*w, (a[1]-b[1])*h)*.55); for (let j = Math.max(0, Y-R|0); j <= Math.min(h-1, Y+R); j++) for (let i = Math.max(0, X-R|0); i <= Math.min(w-1, X+R); i++) if (Math.hypot(i-X, j-Y) <= R) mask[j*w+i] = 1; } }
-    const { ids, say } = Presets.suggest(pic, mask, F.length > 0); r = { ids, say }; } catch (e) { console.warn(e); r = { ids:['provia', 'astia', 'japan', 'j_film', 'seoul', 'k_cafe', 'clear', 'portra400'], say:[] }; }
-  c.width = 0; fits.set(b0.det, r); return r;
+  c.width = 0; return { pic, mask, sure:!!D && !D.failed };
+}
+function fitting() {
+  let b0 = base; while (b0.hd) b0 = b0.hd.from; let r = fits.get(b0.det); if (r) return r;
+  try { const { pic, mask } = tiny(base.src0, det, 96), { ids, say } = Presets.suggest(pic, mask, det.faces.length > 0); r = { ids, say }; } catch (e) { console.warn(e); r = { ids:['provia', 'astia', 'japan', 'j_film', 'seoul', 'k_cafe', 'clear', 'portra400'], say:[] }; }
+  fits.set(b0.det, r); return r;
 }
 function presetPanel(strip, list, hint) {
   const fit = group === FIT && fitting(), own = fit ? fit.ids : { 'Yêu thích':loc.fav, 'Gần đây':loc.rec }[group], L = own ? ['none', ...own].map(id => Presets.list.find(p => p.id === id)) : Presets.list.filter(p => p.id === 'none' || group === 'Tất cả' || p.group === group);
   if (fit) hint(fit.say.length ? `Chọn theo ảnh này: ${fit.say.join(', ')}.` : 'Chọn theo màu và ánh sáng của ảnh này.');
   if (own && !own.length) hint(group === 'Gần đây' ? 'Bộ lọc vừa dùng sẽ nằm ở đây.' : 'Chọn một bộ lọc rồi bấm ngôi sao để giữ ở đây.');
+  const now = Presets.mood.is(S.preset) ? S.preset : mood; if (now) L.splice(1, 0, Presets.get(now)); // màu lấy từ ảnh mẫu đứng ngay sau Gốc
+  { const b = btn('preset like', LIKE, 'M4 5h11M4 5v14h16v-6M4 16l4.500-4.500 4 4 2-2 3 3M20 3l-6 6M14 5.500V9h3.500'); b.title = 'Chọn một ảnh có màu bạn thích. Ảnh mẫu chỉ được đọc trên máy này và không giữ lại.'; b.onclick = () => likeFile.click(); strip.append(b); }
   if (S.preset !== 'none') list.push({ k:'presetAmt', label:'Độ đậm bộ lọc', def:1, get:() => S.presetAmt, set:v => S.presetAmt = v });
   for (const p of L) {
     const b = el('button', loc.fav.includes(p.id) ? 'preset fav' : 'preset'); b.type = 'button'; b.title = p.name;
@@ -1003,7 +1025,7 @@ let naming = null, recAt = '', recs = [], wiping = false; // wiping: chạm côn
 /* đọc từ máy thì kiểm tra từng giá trị, tệp lưu hỏng không làm hỏng ảnh */
 const num = v => typeof v === 'number' && isFinite(v) ? clamp(v, -1, 1) : null;
 function cleanLook(o) {
-  const g = {}, f = o.f ? {} : null, G = o.g || {}, F = o.f || {}, ok = Presets.list.some(p => p.id === o.preset) ? o.preset : 'none';
+  const g = {}, f = o.f ? {} : null, G = o.g || {}, F = o.f || {}, ok = Presets.get(o.preset) ? o.preset : 'none';
   for (const k of RG) if (num(G[k])) g[k] = num(G[k]);
   if (G.curve) { const c = {}; for (const [k] of CHAN) { const P = G.curve[k]; if (Array.isArray(P) && P.length >= 2 && P.length <= MAXP && P[0] && P[0][0] === 0 && P.at(-1) && P.at(-1)[0] === 1 && P.every((p, i) => Array.isArray(p) && p.every(v => num(v) != null && v >= 0) && p.length === 2 && (!i || p[0] > P[i-1][0]))) c[k] = P.map(p => p.map(num)); } if (Object.keys(c).length) g.curve = c; }
   if (f) { for (const k of RF) if (num(F[k]) != null && (F[k] || k in DEFAULTS)) f[k] = num(F[k]); for (const k of RC) if (typeof F[k] === 'string' && /^#[0-9a-f]{6}$/i.test(F[k])) f[k] = F[k]; for (const d of RS) if (d.list.some(x => x[0] === F[d.choice])) f[d.choice] = F[d.choice]; }
@@ -1073,7 +1095,7 @@ function takeIn(o) {
   const fav = new Set([...loc.fav, ...old]), f0 = fav.size; for (const id of new Set(o.fav.slice(0, 500))) if (!known(id)) odd++; else if (fav.has(id)) had++; else fav.add(id);
   syncRecs(); const looks = new Set(recs.map(lookKey)), names = new Set(recs.map(r => r.name.toLowerCase()));
   for (const x of o.recs.slice(0, 500)) {
-    if (!x || typeof x !== 'object' || typeof x.name !== 'string' || (x.preset !== 'none' && !known(x.preset))) { odd++; continue; }
+    if (!x || typeof x !== 'object' || typeof x.name !== 'string' || !Presets.get(x.preset)) { odd++; continue; }
     const r = cleanLook(x), k = lookKey(r), base = x.name.slice(0, 200).replace(/(?:(?!\u200d)[\p{C}\s])+/gu, ' ').trim().slice(0, 24).replace(/[\ud800-\udbff\u200d]+$/, '').trim() || 'Công thức'; if (noLook(r)) { odd++; continue; } if (looks.has(k)) { had++; continue; }
     if (recs.length+add.length >= MAXR) { out.push(base); continue; }
     let name = base; for (let n = 2; names.has(name.toLowerCase()); n++) { const t = ` (${n})`; name = base.slice(0, 24-t.length).trimEnd()+t; } if (name !== base) twin++;
@@ -1195,20 +1217,20 @@ let heicLib;
 const looksHeic = async f => { const b = new Uint8Array(await f.slice(0, 12).arrayBuffer()), t = String.fromCharCode(...b); return t.slice(4, 8) === 'ftyp' && !/avi[fs]/.test(t.slice(8)); };
 const drop = b => { if (b) b.close ? b.close() : b.width = 0; };
 /* ảnh quá lớn trên điện thoại: thu nhỏ ngay khi đọc, không giữ cả bản lớn trong bộ nhớ */
-async function shrink(file) {
+async function shrink(file, lim = MAX_IN) {
   const u = URL.createObjectURL(file), i = new Image();
-  try { await new Promise((ok, no) => { i.onload = ok; i.onerror = no; i.src = u; }); const W = i.naturalWidth, H = i.naturalHeight; if (!(W*H > MAX_IN)) return null; const c = toCanvas(i, Math.max(W, H)*Math.sqrt(MAX_IN/(W*H))); c.big = [W, H]; return c; }
+  try { await new Promise((ok, no) => { i.onload = ok; i.onerror = no; i.src = u; }); const W = i.naturalWidth, H = i.naturalHeight; if (!(W*H > lim)) return null; const c = toCanvas(i, Math.max(W, H)*Math.sqrt(lim/(W*H))); c.big = [W, H]; return c; }
   catch { return null; } finally { URL.revokeObjectURL(u); }
 }
-async function decode(file, onHeic) {
-  if (PHONE) { const c = await shrink(file); if (c) return c; }
+async function decode(file, onHeic, lim) { // lim: chỉ cần bản nhỏ chừng này điểm ảnh
+  if (PHONE || lim) { const c = await shrink(file, lim); if (c) return c; }
   try { return await createImageBitmap(file, { imageOrientation:'from-image' }); }
   catch (e) {
     if (!await looksHeic(file)) throw e;
     onHeic && onHeic(); let lib;
     try { lib = await (heicLib = heicLib || import(HEIC)); } catch { heicLib = null; throw new Error('heic-net'); }
     let b = await lib.heicTo({ blob:file, type:'bitmap' }); const W = b.width, H = b.height;
-    if (PHONE && W*H > MAX_IN) { const c = toCanvas(b, Math.max(W, H)*Math.sqrt(MAX_IN/(W*H))); c.big = [W, H]; drop(b); b = c; } // thu nhỏ trước khi đổi màu
+    if ((PHONE || lim) && W*H > (lim || MAX_IN)) { const c = toCanvas(b, Math.max(W, H)*Math.sqrt((lim || MAX_IN)/(W*H))); c.big = [W, H]; drop(b); b = c; } // thu nhỏ trước khi đổi màu
     return await fromP3(file, b);
   }
 }
@@ -1372,7 +1394,7 @@ async function reopen(from, up) {
       if (h.photo && !nums.has(h.photo)) { photos.set(++photoN, await pic(h.photo)); nums.set(h.photo, photoN); } if (id !== shown) return;
     }
     const n0 = P.first ? 0 : 1, e0 = ui && ui.entry >= 0 ? P.steps[ui.entry] : null, who = e0 && bases.get(e0.base).ids; // mục Ảnh thẻ đang mở dở: nhớ tiếp khung và người đã chọn
-    const fit = h => { const st = JSON.parse(h.s), { ids } = bases.get(h.base); if (!Presets.list.some(p => p.id === st.preset)) st.preset = 'none';
+    const fit = h => { const st = JSON.parse(h.s), { ids } = bases.get(h.base); if (!Presets.get(st.preset)) st.preset = 'none';
       if (st.id) { if (!e0 || st.id.v !== ui.visit) st.id.v = -1; else if (who && st.id.who >= 0) { st.id.who = who.indexOf(st.id.who); if (st.id.who < 0) st.id.v = -1; } }
       if (st.g.bgPhoto) { if (h.photo) st.g.bgPhoto = nums.get(h.photo); else { delete st.g.bgPhoto; st.g.bgNew = 0; } } if (ids) reface(st, ids); return JSON.stringify(st); };
     const steps = P.steps.map(h => ({ s:fit(h), field:h.field, patches:sets.get(h.patches), base:bases.get(h.base).nb })), H = steps[P.at], st = JSON.parse(H.s); history = n0 ? [history[0], ...steps] : steps; hpos = n0+P.at;
