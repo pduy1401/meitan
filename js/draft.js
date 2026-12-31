@@ -22,10 +22,11 @@ const free = id => { const end = held.get(id); held.delete(id); if (end) end(); 
 async function inUse() { try { return new Set((await navigator.locks.query()).held.map(l => l.name).filter(n => n.startsWith(LOCK)).map(n => n.slice(LOCK.length))); } catch { return new Set(held.keys()); } }
 
 const good = m => m && m.v === V && m.id && m.box && typeof m.s === 'string' ? m : null;
-/* bản mới nhất không thẻ nào đang dùng; others: còn bản khác đang nằm ở thẻ đang mở. Bản bỏ không quá nhiều thì xoá bớt bản cũ */
+/* bản mới nhất không thẻ nào đang dùng; others: còn bản khác đang nằm ở thẻ đang mở. Bản bỏ không quá nhiều thì xoá bớt, bản đã lưu ra máy xoá trước */
 async function list() {
   const all = (await tx('readonly', (s, out) => { const r = s.getAll(metas()); r.onsuccess = () => out(r.result); })).filter(good).sort((a, b) => b.at-a.at), used = await inUse(), now = Date.now(), idle = all.filter(m => !used.has(m.id) && !(m.up <= now && m.up > now-UPD)); // bản của thẻ đang tải lại để cập nhật: để yên cho thẻ đó
-  for (const m of idle.slice(MAX)) clear(m.id).catch(() => {}); return { m:idle[0] || null, others:all.length > idle.length };
+  const top = idle.find(m => !m.saved) || idle[0] || null; // bản chưa lưu được mời trước bản đã lưu
+  for (const m of idle.filter(q => q !== top).sort((a, b) => !!a.saved-!!b.saved).slice(MAX-1)) clear(m.id).catch(() => {}); return { m:top, others:all.length > idle.length };
 }
 const has = id => tx('readonly', (s, out) => { const r = s.get(mk(id)); r.onsuccess = () => out(!!good(r.result)); });
 /* lấy bản dở về cho thẻ này: đổi sang mã mới trong cùng giao dịch nên hai thẻ bấm cùng lúc thì chỉ một thẻ được. Thiếu ảnh thì xoá luôn vì không mở được nữa */
@@ -52,5 +53,21 @@ function writeNow(m, parts) {
 /* có id thì chỉ xoá đúng bản đó */
 const forget = id => { if (id) known.delete(id); else known.clear(); };
 const clear = id => { forget(id); return tx('readwrite', s => { if (!id) { s.clear(); return; } const r = s.get(mk(id)); r.onsuccess = () => { if (!r.result) return; wipe(s, r.result); s.delete(mk(id)); }; }).then(() => forget(id)); };
-window.Draft = { list, has, take, write, writeNow, clear, forget, hold, free };
+
+/* ---------- ảnh ghép đang làm dở (js/collage.js) ----------
+   Chỉ giữ một bản, tách hẳn khỏi bản ảnh đơn ở trên: 'c:' là cách ghép, 'c:<khoá>' là ảnh. drop chỉ xoá khi đúng là bản mang mã id */
+const CG = 'c:', cgAll = () => IDBKeyRange.bound(CG, CG+'\uffff', true), cgOk = m => m && m.v === 1 && m.id && m.s && Array.isArray(m.order) ? m : null; let cgKeys = null; // ảnh của trang này đã nằm trong kho
+const cgPut = (s, m, parts, had) => { const keys = parts.map(p => p[0]); for (const [k, b] of parts) if (!had.includes(k)) s.put(b, CG+k); for (const k of had) if (!keys.includes(k)) s.delete(CG+k); s.put({ ...m, v:1 }, CG); return keys; };
+const collage = {
+  peek:() => tx('readonly', (s, out) => { const r = s.get(CG); r.onsuccess = () => out(cgOk(r.result) || null); }),
+  read:() => tx('readonly', (s, out) => { const r = s.get(CG); r.onsuccess = () => { const m = cgOk(r.result), blobs = {}; if (!m) return; out({ m, blobs }); for (const o of m.order) if (o) { const q = s.get(CG+o.k); q.onsuccess = () => { blobs[o.k] = q.result; }; } }; }),
+  async write(m, parts, stale) {
+    const need = size(parts, cgKeys || []); if (need && navigator.storage && navigator.storage.estimate) { const e = await navigator.storage.estimate().catch(() => null); if (e && e.quota && e.quota-e.usage < need+SPARE) throw new Error('full'); }
+    const k = await tx('readwrite', (s, out) => { const r = s.getAllKeys(cgAll()); r.onsuccess = () => { if (!stale()) out(cgPut(s, m, parts, r.result.map(q => q.slice(CG.length)))); }; }); if (k) cgKeys = k; return !!k;
+  },
+  writeNow(m, parts) { if (!D || !cgKeys) return null; let k; try { const p = run(D, 'readwrite', s => { k = cgPut(s, m, parts, cgKeys); }, true); cgKeys = k; return p.catch(e => { cgKeys = null; throw e; }); } catch { return null; } },
+  fresh() { cgKeys = null; }, // thẻ khác có thể đã ghi đè: lần ghi sau phải xem lại kho
+  drop:id => { cgKeys = null; return tx('readwrite', s => { const r = s.get(CG); r.onsuccess = () => { if (!r.result || r.result.id !== id) return; s.delete(cgAll()); s.delete(CG); }; }); },
+};
+window.Draft = { list, has, take, write, writeNow, clear, forget, hold, free, collage };
 })();

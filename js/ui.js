@@ -41,7 +41,7 @@ addEventListener('resize', ask); addEventListener('load', ask); ask();
 { const b = document.getElementById('install'), IOS = window.App && App.IOS; let ev = null;
   if (b && location.protocol === 'https:' && !matchMedia('(display-mode:standalone)').matches && !navigator.standalone) {
     b.hidden = !IOS; addEventListener('beforeinstallprompt', e => { e.preventDefault(); ev = e; b.hidden = false; }); addEventListener('appinstalled', () => { b.hidden = true; });
-    b.onclick = () => { if (ev) { ev.prompt(); ev = null; b.hidden = true; } else b.textContent = 'Bấm nút Chia sẻ của Safari, rồi chọn Thêm vào MH chính.'; };
+    b.onclick = () => { if (ev) { ev.prompt(); ev = null; b.hidden = true; } else if (window.Install) Install.open(b); else b.textContent = 'Bấm nút Chia sẻ của Safari, rồi chọn Thêm vào MH chính.'; };
   } }
 
 /* Safari bỏ qua user-scalable=no, nên chặn cử chỉ phóng trang ở đây; chụm trên ảnh vẫn do app xử lý bằng pointer */

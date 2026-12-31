@@ -29,7 +29,7 @@ function open({ image, ratio = 'free', rect = null, title = 'Cắt xoay', lock =
   /* Toạ độ cắt: gốc ở tâm ảnh, trục theo màn hình, đơn vị là điểm ảnh gốc.
      S.c = khung (x, y là tâm); S.base = khung trước khi chỉnh nghiêng, tâm tính theo trục ảnh, nhờ vậy kéo góc về 0 là khung về như cũ.
      V = cách đặt lên màn hình: màn = V.x + V.k * toạ độ cắt */
-  let S, V = { k: 1, x: 0, y: 0 }, sw = 0, sh = 0, raf = 0, anim = 0, busy = false, live = false, toastT = 0;
+  let S, V = { k: 1, x: 0, y: 0 }, sw = 0, sh = 0, raf = 0, anim = 0, busy = false, live = false, toastT = 0, first = '', asked = '', askT = 0;
   const parse = r => { if (r === 'free' || r === 'orig') return r; const [a, b] = String(r).split(':').map(Number), v = a / (b || 1); return v > 0 && isFinite(v) ? (RATIOS.some(q => q[0] === r) ? r : v) : 'free'; };
   const oriented = () => S.rot % 2 ? [H, W] : [W, H];
   const ratioOf = r => { if (r === 'free') return 0; if (r === 'orig') { const [a, b] = oriented(); return a / b; } if (typeof r === 'number') return r; const [a, b] = r.split(':').map(Number); return a / b; };
@@ -56,6 +56,8 @@ function open({ image, ratio = 'free', rect = null, title = 'Cắt xoay', lock =
     return { w, h, x: clamp(Math.round(c.x - c.w / 2 + ow / 2), 0, ow - w), y: clamp(Math.round(c.y - c.h / 2 + oh / 2), 0, oh - h) };
   };
   const same = () => { const o = outRect(); return !S.t && !S.rot && S.fx > 0 && S.fy > 0 && o.w === W && o.h === H; };
+
+  const look = () => [S.rot, S.fx, S.fy, S.t, ...['x', 'y', 'w', 'h'].map(k => Math.round(S.c[k]))].join();
 
   /* ---------- Giao diện ---------- */
   const root = document.createElement('div'); root.className = 'cr'; for (const [k, v] of [['role', 'dialog'], ['aria-modal', 'true'], ['aria-labelledby', 'crTitle']]) root.setAttribute(k, v);
@@ -207,6 +209,11 @@ function open({ image, ratio = 'free', rect = null, title = 'Cắt xoay', lock =
     off.abort(); ro.disconnect(); halt(); cancelAnimationFrame(raf); clearTimeout(wheelT); clearTimeout(toastT); if (proxy) proxy.width = proxy.height = 0; canvas.width = canvas.height = 0;
     root.remove(); peers.forEach(e => { e.inert = false; }); isOpen = false; if (back && back.focus && document.contains(back)) back.focus({ preventScroll: true }); resolve(result);
   }
+  /* phím Esc, nút Quay lại hoặc vuốt nhầm từ mép màn hình: khung đã chỉnh thì hỏi lại một lần */
+  function leave() {
+    const now = look(); if (now === first || now === asked && performance.now() - askT < 4500) return close(null);
+    asked = now; askT = performance.now(); toast('Khung vừa chỉnh chưa áp dụng. Quay lại lần nữa để bỏ.');
+  }
   async function apply() {
     if (busy) return; if (same()) return close(null);
     busy = true; root.classList.add('busy'); size.textContent = 'Đang cắt…'; await new Promise(r => setTimeout(r, 40));
@@ -229,7 +236,7 @@ function open({ image, ratio = 'free', rect = null, title = 'Cắt xoay', lock =
   on(window, 'keydown', e => {
     if ((e.ctrlKey || e.metaKey) && /^[zy]$/i.test(e.key)) { e.preventDefault(); return e.stopImmediatePropagation(); }
     if (busy) { if (!e.ctrlKey && !e.metaKey) e.preventDefault(); return e.stopImmediatePropagation(); }
-    if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); return close(null); }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); return leave(); }
     if (e.key === 'Tab') {
       const f = [...root.querySelectorAll('button:not(:disabled),input,[tabindex="0"]')], i = f.indexOf(document.activeElement);
       if (i < 0 || i === (e.shiftKey ? 0 : f.length - 1)) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus(); } return;
@@ -246,7 +253,7 @@ function open({ image, ratio = 'free', rect = null, title = 'Cắt xoay', lock =
   on(window, 'paste', e => e.stopImmediatePropagation(), { capture: true });
   for (const ev of ['dragenter', 'dragover', 'dragleave', 'drop']) on(window, ev, e => { e.preventDefault(); e.stopImmediatePropagation(); }, { capture: true });
 
-  start();
+  start(); first = look();
   const ro = new ResizeObserver(() => { // đang kéo mà xoay máy thì bỏ lần kéo đó
     sw = stage.clientWidth; sh = stage.clientHeight; const d = Math.min(3, devicePixelRatio || 1); canvas.width = Math.round(sw * d); canvas.height = Math.round(sh * d);
     grab = null; pts.clear(); live = false; stage.style.cursor = ''; halt(); if (sw && sh) { V = fit(); ui(); cancelAnimationFrame(raf); paint(); }

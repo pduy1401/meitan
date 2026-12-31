@@ -1,4 +1,5 @@
-/* Ghép ảnh: mẫu lưới và dải ảnh dài. Dùng: Collage.open({ current }) với current là hàm async trả ImageBitmap/canvas hoặc null */
+/* Ghép ảnh: mẫu lưới và dải ảnh dài. Dùng: Collage.open({ current, again, done }) với current là hàm async trả ImageBitmap/canvas hoặc null;
+   again: mở lại bản đang làm dở; done: gọi sau khi đã đóng hẳn */
 (function () {
 'use strict';
 const MAX = 12, ZMAX = 5, TOUCH = matchMedia('(pointer:coarse)').matches, PROXY = TOUCH ? 1280 : 2048; // điện thoại giữ bản xem trước nhỏ cho nhẹ, lúc lưu đọc lại từ tệp
@@ -61,8 +62,9 @@ function drawCell(ctx, g, c, s, p, src) {
 /* bản thu nhỏ vừa đủ nét cho bề rộng cần vẽ, để kéo và phóng luôn mượt */
 const sized = (p, need) => p.mips.reduce((best, m) => m.width >= need && m.width < best.width ? m : best, p.proxy);
 
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 let isOpen = false;
-function open({ current } = {}) {
+function open({ current, again, done } = {}) {
   if (isOpen) return; isOpen = true;
   const back = document.activeElement, off = new AbortController(), on = (t, ev, f, o) => t.addEventListener(ev, f, { signal: off.signal, ...o });
   const S = { mode: 'grid', sec: 'layout', layout: LAYOUTS[2], ratio: '4:5', dir: 'v', gap: 12, border: 12, radius: 0, color: '#ffffff' };
@@ -88,7 +90,7 @@ function open({ current } = {}) {
 
   const toast = t => { const b = $('.cg-toast'); b.textContent = t; b.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { b.hidden = true; }, 4500); };
   const busy = t => { const b = $('.cg-busy'); b.textContent = t || ''; b.hidden = !t; };
-  const touched = () => { dirty = added; hideShare(); };
+  const touched = () => { dirty = added; hideShare(); keepSoon(); };
   let shareBtn = null; const hideShare = () => { if (shareBtn) shareBtn.remove(); shareBtn = null; };
 
   /* ---------- Hình học, đơn vị: cạnh dài mẫu lưới hoặc bề ngang dải = 1000 ---------- */
@@ -204,7 +206,7 @@ function open({ current } = {}) {
     if (sel < 0) sel = i; else if (sel === i) sel = -1; else { [order[sel], order[i]] = [order[i], order[sel]]; sel = -1; touched(); }
     refresh();
   }
-  const free = p => { if (!p) return; for (const c of [p.proxy, p.thumb, ...p.mips]) c.width = 0; drop(p.full); p.full = p.file = null; };
+  const free = p => { if (!p) return; for (const c of [p.proxy, p.thumb, ...p.mips]) c.width = 0; drop(p.full); p.full = p.file = p.blob = null; };
   function remove(i) { free(order[i]); if (i < S.layout.n) order[i] = null; else order.splice(i, 1); sel = -1; touched(); refresh(); $(photos().length ? '.cg-add' : '.cg-empty button').focus({ preventScroll: true }); }
   const cellOf = i => G && G.cells.find(c => c.i === i);
   function zoomAt(i, f, u = .5, v = .5) {
@@ -225,7 +227,7 @@ function open({ current } = {}) {
     const w = bmp.width, h = bmp.height; if (!w || !h) throw new Error('ảnh rỗng');
     const mk = (max, from = bmp) => { const k = Math.min(1, max / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k)); const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(from, 0, 0, c.width, c.height); return c; };
     const small = Math.max(w, h) <= PROXY, proxy = mk(PROXY), mips = []; for (let m = PROXY / 2; m >= 256; m /= 2) if (m < Math.max(w, h)) mips.push(mk(m, mips.at(-1) || proxy));
-    const p = { w, h, z: 1, cx: .5, cy: .5, proxy, mips, thumb: mk(160, mips.at(-1) || proxy), file: small ? null : f, full: null };
+    const p = { w, h, z: 1, cx: .5, cy: .5, proxy, mips, thumb: mk(160, mips.at(-1) || proxy), file: small ? null : f, full: null, blob: f, k: uid() }; // blob: ảnh để giữ bản làm dở
     if (!small && !f) p.full = bmp; else drop(bmp); // ảnh lớn: chỉ giữ bản xem trước, lúc lưu đọc lại từ tệp để đỡ tốn bộ nhớ
     return p;
   }
@@ -242,10 +244,10 @@ function open({ current } = {}) {
       for (const f of files) {
         if (!alive) return; k++; const swapIn = at >= 0 && order[spot()]; if (!swapIn && photos().length >= MAX) { over = files.length - k + 1; break; }
         busy(files.length > 1 ? `Đang mở ảnh ${k}/${files.length}…` : 'Đang mở ảnh…');
-        try { const bmp = await decode(f); if (!alive) { drop(bmp); return; } const p = makePhoto(bmp, f); putPhoto(p, at >= 0 ? spot() : -1); at = -1; added = dirty = true; hideShare(); }
+        try { const bmp = await decode(f); if (!alive) { drop(bmp); return; } const p = makePhoto(bmp, f); putPhoto(p, at >= 0 ? spot() : -1); at = -1; added = true; touched(); }
         catch (e) { console.error(e); bad++; net = net || (e && e.message === 'heic-net'); }
       }
-      busy(); fitLayout(); refresh();
+      busy(); fitLayout(); refresh(); if (added) keepSoon();
       const m = []; if (over) m.push(`Tối đa ${MAX} ảnh, đã bỏ qua ${over} ảnh.`); if (net) m.push('Chưa tải được bộ đọc ảnh iPhone. Kiểm tra mạng rồi thử lại.'); else if (bad) m.push(`Không đọc được ${bad} tệp. App nhận ảnh HEIC, JPG, PNG và WebP.`); if (m.length) toast(m.join(' '));
     });
   }
@@ -265,12 +267,12 @@ function open({ current } = {}) {
   const canShare = f => !!(window.App && App.canShare && App.canShare(f));
   function download(f, low) {
     const a = el('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-    dirty = false; toast(low ? `Đã lưu, nhưng ${low} ảnh kém nét hơn vì không đọc lại được tệp gốc.` : 'Đã lưu ảnh vào thư mục tải về.');
+    dirty = false; keepSoon(0); toast(low ? `Đã lưu, nhưng ${low} ảnh kém nét hơn vì không đọc lại được tệp gốc.` : 'Đã lưu ảnh vào thư mục tải về.');
   }
   /* điện thoại: mở bảng chia sẻ để lưu thẳng vào Ảnh; vẽ lâu quá thì phải chạm thêm một lần */
   async function share(f, low, again) {
     const r = await App.deliver(f); if (!alive) return; if (r === 'abort') { toast('Chưa lưu ảnh. Bấm Lưu ảnh để thử lại.'); return; }
-    if (r === 'shared') { dirty = false; toast('Đã chuyển ảnh sang mục bạn chọn.'+(low ? ` ${low} ảnh kém nét hơn vì không đọc lại được tệp gốc.` : '')); }
+    if (r === 'shared') { dirty = false; keepSoon(0); toast('Đã chuyển ảnh sang mục bạn chọn.'+(low ? ` ${low} ảnh kém nét hơn vì không đọc lại được tệp gốc.` : '')); }
     else if (r === 'no' || again) download(f, low);
     else { hideShare(); $('.cg-toast').hidden = true; shareBtn = el('button', 'primary cg-share', 'Lưu vào Ảnh'); shareBtn.onclick = () => { hideShare(); share(f, low, true); }; root.append(shareBtn); }
   }
@@ -293,6 +295,49 @@ function open({ current } = {}) {
     finally { c.width = c.height = 0; saving = false; if (alive) { busy(); root.classList.remove('saving'); saveBtn.disabled = !photos().length; if (document.activeElement === document.body) saveBtn.focus(); } }
   }
 
+  /* ---------- Giữ bản đang làm dở trong máy (Draft.collage), để mở lại khi điện thoại đóng trang lúc chạy nền ---------- */
+  let kid = uid(), kt = 0, kseq = 0, ver = 0, todo = false, told = false, coming = !!again; // coming: đang mở lại, chưa được ghi đè hay xoá bản cũ
+  const Keep = window.Draft && Draft.collage;
+  function keepSoon(ms = 800) { if (!alive || coming || !Keep) return; todo = true; ver++; clearTimeout(kt); kt = setTimeout(keep, ms); }
+  function pack() {
+    const c = G ? canvas : photos()[0].thumb, t = document.createElement('canvas'), n = t.width = t.height = 144, k = Math.max(n / c.width, n / c.height); t.getContext('2d').drawImage(c, (n - c.width * k) / 2, (n - c.height * k) / 2, c.width * k, c.height * k);
+    return [{ id: kid, at: Date.now(), thumb: t.toDataURL('image/jpeg', .8), s: { ...S, layout: S.layout.id }, order: order.map(p => p && { k: p.k, z: p.z, cx: p.cx, cy: p.cy }) }, photos().map(p => [p.k, p.blob])];
+  }
+  /* now: đang rời trang, phải gửi ghi ngay */
+  async function keep(now) {
+    clearTimeout(kt); if (!alive || !todo) return; const n = ++kseq, v = ver;
+    try {
+      if (!dirty || !photos().length) await Keep.drop(kid); // đã lưu hoặc đã xoá hết ảnh
+      else {
+        const w = now === true && photos().every(p => p.blob) ? Keep.writeNow(...pack()) : null;
+        if (w) await w; else {
+          for (const p of photos()) if (!p.blob) { const c = p.full && p.full.toBlob ? p.full : p.proxy, b = await new Promise(r => c.toBlob(r, 'image/jpeg', .93)); if (order.includes(p)) { if (!b) throw new Error('toBlob'); p.blob = new File([b], 'anh.jpg', { type: 'image/jpeg' }); } }
+          if (!alive || n !== kseq || !photos().length || !await Keep.write(...pack(), () => !alive || n !== kseq)) return;
+        }
+      }
+      if (v === ver) todo = false; if (window.App && dirty) App.stay();
+    } catch (e) {
+      console.warn('Chưa giữ được ảnh ghép đang làm dở', e); if (!alive || n !== kseq) return; kt = setTimeout(keep, 15000);
+      if (!told && !document.hidden && (e.message === 'full' || e.name === 'QuotaExceededError')) { told = true; toast('Máy sắp hết chỗ nên app chưa giữ được ảnh ghép đang làm. Bạn nhớ lưu ảnh nhé.'); }
+    }
+  }
+  on(document, 'visibilitychange', () => { if (document.hidden) keep(true); else if (Keep) Keep.fresh(); }); on(window, 'pagehide', () => keep(true));
+  async function comeBack() {
+    const hint = $('.cg-empty'), L = []; let d = null, lost = 0, bad = 0, net = false; hint.style.visibility = 'hidden'; busy('Đang mở lại ảnh ghép…');
+    try { d = await Keep.read(); } catch (e) { console.error(e); }
+    for (const o of d ? d.m.order : []) {
+      let p = null; if (!alive) break;
+      if (o) try { const f = d.blobs[o.k]; if (!f) throw new Error('thiếu ảnh'); bad++; p = Object.assign(makePhoto(await decode(f), f), { k: o.k, z: o.z, cx: o.cx, cy: o.cy }); bad--; } catch (e) { console.error(e); lost++; net = net || e.message === 'heic-net'; }
+      L.push(p);
+    }
+    if (!alive) return L.forEach(free);
+    if (net || !L.some(Boolean)) { // thiếu mạng hoặc máy chưa đọc nổi ảnh (hết bộ nhớ) thì giữ nguyên bản dở, lần sau mở lại
+      L.forEach(free); if (d && !net && !bad) { kid = d.m.id; coming = false; } close(); if (window.App) App.say(net ? 'Chưa mở lại được ảnh ghép vì chưa tải được bộ đọc ảnh iPhone. Kiểm tra mạng rồi thử lại nhé.' : bad ? 'Máy chưa đọc được ảnh ghép này. Ảnh vẫn còn giữ, bạn thử mở lại lần nữa nhé.' : 'Chưa mở lại được ảnh ghép này. Hãy chọn lại ảnh nhé.'); return;
+    }
+    Object.assign(S, d.m.s, { layout: LAYOUTS.find(q => q.id === d.m.s.layout) || LAYOUTS.find(q => q.n >= L.length) || LAYOUTS.at(-1) }); order = L; while (order.length < S.layout.n) order.push(null);
+    kid = d.m.id; added = dirty = true; coming = false; hint.style.visibility = ''; busy(); refresh(); if (lost) { toast(`Không mở lại được ${lost} ảnh. Bạn thêm lại giúp nhé.`); if (!bad) keepSoon(); }
+  }
+
   /* ---------- Đóng ---------- */
   let ask = null;
   function endAsk() { if (!ask) return; ask.remove(); ask = null; [...root.children].forEach(e => { e.inert = false; }); $('[data-a=close]').focus(); }
@@ -302,8 +347,9 @@ function open({ current } = {}) {
     const [stay, go] = ask.querySelectorAll('button'); stay.onclick = endAsk; go.onclick = close; root.append(ask); stay.focus();
   }
   function close() {
-    if (!alive) return; alive = isOpen = false; off.abort(); ro.disconnect(); cancelAnimationFrame(raf); clearTimeout(toastT);
+    if (!alive) return; alive = isOpen = false; clearTimeout(kt); off.abort(); ro.disconnect(); cancelAnimationFrame(raf); clearTimeout(toastT);
     order.forEach(free); order = []; canvas.width = canvas.height = 0; root.remove(); hiddenPeers.forEach(e => { e.inert = false; }); if (back && back.focus && document.contains(back)) back.focus();
+    Promise.resolve(Keep && !coming && Keep.drop(kid)).catch(e => console.warn(e)).then(() => { if (done) done(); }); // tự thoát thì bỏ bản làm dở
   }
 
   /* ---------- Chuột, chạm ---------- */
@@ -356,7 +402,8 @@ function open({ current } = {}) {
   const ro = new ResizeObserver(() => { if (alive) place(); }); ro.observe(stage);
 
   refresh(); $('.cg-empty button').focus({ preventScroll: true });
-  if (current) queue = queue.then(async () => {
+  if (again) queue = queue.then(comeBack);
+  else if (current) queue = queue.then(async () => {
     busy('Đang mở ảnh…');
     try { const b = await current(); if (!alive) { drop(b); return; } if (b) putPhoto(makePhoto(b, null)); } catch (e) { console.error(e); if (alive) toast('Chưa lấy được ảnh đang chỉnh. Hãy bấm Thêm ảnh.'); }
     if (alive) { busy(); refresh(); }

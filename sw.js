@@ -3,9 +3,9 @@
    Thư viện và mô hình có số phiên bản cố định: dùng bản đã lưu trước. Ngoài hai loại này không lưu gì. */
 'use strict';
 // đổi tệp của app thì phải tăng OWN; LIB chỉ tăng khi đổi thư viện, để máy khỏi tải lại mô hình
-const OWN = 'meitan-app-v19', LIB = 'meitan-lib-v1', ROOT = new URL('./', self.location).href;
+const OWN = 'meitan-app-v20', LIB = 'meitan-lib-v1', ROOT = new URL('./', self.location).href;
 const FILES = ['', 'style.css', 'collage.css', 'crop.css', 'layers.css', 'manifest.webmanifest', 'icons/hero.webp', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png',
-  ...['engine', 'presets', 'shape', 'hands', 'detect', 'erase', 'spots', 'lines', 'hd', 'idphoto', 'collage', 'crop', 'layers', 'draft', 'batch', 'app', 'ui', 'update'].map(n => `js/${n}.js`)];
+  ...['engine', 'presets', 'shape', 'hands', 'detect', 'erase', 'spots', 'lines', 'hd', 'idphoto', 'collage', 'crop', 'layers', 'draft', 'batch', 'move', 'app', 'ui', 'install', 'update'].map(n => `js/${n}.js`)];
 // giữ khớp với CDN, M trong js/detect.js và HEIC trong js/app.js
 const LIBS = ['https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/', 'https://cdn.jsdelivr.net/npm/heic-to@1.6.7/', 'https://storage.googleapis.com/mediapipe-models/'];
 // phần luôn cần để nhận diện khuôn mặt: trang tải lần đầu khi worker chưa chạy nên phải lưu riêng
