@@ -17,6 +17,26 @@ new MutationObserver(L => {
 addEventListener('scroll', ask, { capture:true, passive:true });
 addEventListener('resize', ask); addEventListener('load', ask); ask();
 
+/* chuột: giữ và kéo ngang các hàng nút như vuốt trên điện thoại, và hai mũi tên ở mép khi rê vào hàng còn cuộn được */
+{ const MR = '.strip,#tabs,.subs,.opts'; let D = null, mute = 0, row = null;
+  const wide = r => r.scrollWidth-r.clientWidth > 2;
+  const mk = d => { const b = document.createElement('button'); b.type = 'button'; b.className = 'nudge'; b.hidden = true; b.tabIndex = -1; b.setAttribute('aria-hidden', 'true');
+    b.innerHTML = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"><path d="${d < 0 ? 'M15 5l-7 7 7 7' : 'M9 5l7 7-7 7'}"/></svg>`;
+    b.onclick = () => { if (row) row.scrollBy({ left:d*row.clientWidth*.8, behavior:matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); }; document.body.append(b); return b; };
+  const A = [mk(-1), mk(1)];
+  const place = () => { if (row && (!row.isConnected || !wide(row) || D && D.on)) row = null; const r = row && row.getBoundingClientRect(), x = row && row.scrollLeft, m = row && row.scrollWidth-row.clientWidth;
+    A.forEach((b, i) => { b.hidden = !row || (i ? x >= m-2 : x <= 2); if (!b.hidden) { b.style.top = r.top+r.height/2+'px'; b.style.left = (i ? r.right-24 : r.left+24)+'px'; } }); };
+  addEventListener('pointerdown', e => { mute = 0; const r = e.pointerType === 'mouse' && e.button === 0 && e.target.closest(MR); if (r && wide(r) && !e.target.closest('input,select')) D = { r, x:e.clientX, s:r.scrollLeft, on:false }; }, true);
+  addEventListener('pointermove', e => { if (e.pointerType !== 'mouse') { row = null; return place(); }
+    if (D) { const m = e.clientX-D.x; if (!(e.buttons & 1)) D = null; else if (D.on || Math.abs(m) > 5) { if (!D.on) { D.on = true; document.documentElement.classList.add('dragrow'); } D.r.scrollLeft = D.s-m; return place(); } }
+    if (!e.target.closest || !e.target.closest('.nudge')) row = e.target.closest ? e.target.closest(MR) : null; place(); }, true);
+  const up = () => { if (D && D.on) { mute = performance.now(); document.documentElement.classList.remove('dragrow'); } D = null; };
+  addEventListener('pointerup', up, true); addEventListener('pointercancel', up, true); addEventListener('blur', up);
+  // vừa kéo xong thì cú bấm đi kèm không tính là chọn nút
+  addEventListener('click', e => { if (mute && performance.now()-mute < 300 && e.isTrusted) { e.preventDefault(); e.stopPropagation(); } mute = 0; }, true);
+  addEventListener('dragstart', e => { if (e.target.closest && e.target.closest(MR)) e.preventDefault(); }, true);
+  addEventListener('scroll', place, { capture:true, passive:true }); document.documentElement.addEventListener('pointerleave', () => { row = null; place(); }); }
+
 /* gợi ý cài lên màn hình chính, chỉ ở màn hình đầu và khi chưa cài */
 { const b = document.getElementById('install'), IOS = window.App && App.IOS; let ev = null;
   if (b && location.protocol === 'https:' && !matchMedia('(display-mode:standalone)').matches && !navigator.standalone) {
