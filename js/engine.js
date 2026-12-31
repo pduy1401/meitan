@@ -367,8 +367,11 @@ void main(){
   p=warp(p,0,uBody); if(uHasEdge>.5) p+=texture(uEdge,p/uIn).xy*uIn; p=warp(p,uBody,uFace);
   // khoá nền: ngoài viền người, độ dời tắt hẳn trong một dải hẹp nên cảnh phía sau đứng yên
   // phía người nở ra thì dải hẹp hơn vẫn không gập; phần cộng thêm co theo cỡ khuôn mặt
-  if(uLock>0.){ vec2 m=p-pb; float L=length(m)/max(uIn.x,uIn.y); if(L>1e-6){ float sp=texture(uDist,p/uIn).x, gr=clamp((texture(uDist,pb/uIn).x-sp)/L,0.,1.);
-    p=pb+m*(1.-uLock*smoothstep(0.,L*mix(2.6,1.3,gr)+.004*uLockS,sp-.005*uLockS)); } }
+  if(uLock>0.){ vec2 m=p-pb; float L=length(m)/max(uIn.x,uIn.y); if(L>1e-6){ vec2 D=texture(uDist,p/uIn).xy; float sp=D.x, gr=clamp((texture(uDist,pb/uIn).x-sp)/L,0.,1.), x=sp-.005*uLockS;
+    float k=smoothstep(0.,L*mix(2.6,1.3,gr)+.004*uLockS,x), t=clamp(x/(L*2.+.004*uLockS),0.,1.);
+    // viền người thu vào và mặt nạ rõ nét: tắt nhanh ngay từ viền, đường thẳng phía sau ít bị kéo theo hơn hẳn
+    t=t<.5?t*4./3.:1.-(1.-t)*(1.-t)*4./3.;
+    p=pb+m*(1.-uLock*mix(k,max(k,t),D.y*(1.-gr))); } }
   // không lấy điểm ngoài khung ảnh, tránh kéo sọc ở mép
   vec2 dv=p-pb, e=max(mix(pb,uIn-pb,step(0.,dv)),0.)*.7+1e-4, r4=min(abs(dv)/e,1e4); r4*=r4; r4*=r4; p=pb+dv/sqrt(sqrt(1.+r4));
   vec2 s=p/uIn, px=1./uIn; gB=pn-s;
@@ -542,7 +545,7 @@ class Engine {
     const gl = this.gl; gl.activeTexture(gl.TEXTURE0); const t = this.tex[name] || (this.tex[name] = gl.createTexture()); gl.bindTexture(gl.TEXTURE_2D, t);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG16F, f.w, f.h, 0, gl.RG, gl.FLOAT, f.data); this._params(gl.TEXTURE_2D, gl.LINEAR, gl.LINEAR);
   }
-  setMasks(m1, m2, seg, info) { this._float('dist', info.people ? seg.dist || (seg.dist = Shape.distField(seg.canvas)) : { w:1, h:1, data:new Float32Array(2) }); this._image('m1', m1); this._image('m2', m2); this._image('seg', seg.canvas); this.info = info; this.segPx = [1 / seg.canvas.width, 1 / seg.canvas.height]; this.dirty = true; }
+  setMasks(m1, m2, seg, info) { this._float('dist', info.people ? seg.dist || (seg.dist = Shape.distField(seg.canvas, seg.img, seg.hair)) : { w:1, h:1, data:new Float32Array(2) }); this._image('m1', m1); this._image('m2', m2); this._image('seg', seg.canvas); this.info = info; this.segPx = [1 / seg.canvas.width, 1 / seg.canvas.height]; this.dirty = true; }
   setMakeup(tint, makeup, neck = Shape.mk(1, 1), fill = neck) { this._image('neck', neck); this._image('fill', fill); this._image('tint', tint, { premult: true }); this._image('makeup', makeup, { premult: true }); this.dirty = true; }
   /* mặt nạ tạo khối; null là không dùng */
   setContour(c) { this.hasCt = !!c; if (c) this._image('contour', c); this.dirty = true; }

@@ -278,8 +278,8 @@ function findHands(now) {
 }
 /* phần tách người bỏ sót bàn tay thì khoá nền sẽ giữ yên luôn bàn tay: tô thêm hình bàn tay vào vùng người, chỉ dùng cho khoá nền */
 function handMask() {
-  if (!det.info.people || !det.hands || !det.mask || det.mask.hands === det.hands) return false; const m = det.mask, c = m.canvas, D = m.dist || (m.dist = Shape.distField(c)), L = det.hands.filter((H, i) => !handGone(i) && Hands.lost(H, D)); m.hands = det.hands; if (!L.length) return false;
-  const t = Shape.mk(c.width, c.height), x = t.getContext('2d', { willReadFrequently:true }); x.drawImage(c, 0, 0); x.fillStyle = '#fff'; for (const H of L) Hands.stamp(x, H, t.width, t.height); m.dist = Shape.distField(t); t.width = 0; return true;
+  if (!det.info.people || !det.hands || !det.mask || det.mask.hands === det.hands) return false; const m = det.mask, c = m.canvas, D = m.dist || (m.dist = Shape.distField(c, m.img, m.hair)), L = det.hands.filter((H, i) => !handGone(i) && Hands.lost(H, D)); m.hands = det.hands; if (!L.length) return false;
+  const t = Shape.mk(c.width, c.height), x = t.getContext('2d', { willReadFrequently:true }); x.drawImage(c, 0, 0); x.fillStyle = '#fff'; for (const H of L) Hands.stamp(x, H, t.width, t.height); m.dist = Shape.distField(t, m.img, m.hair); t.width = 0; return true;
 }
 const handMiss = () => handOn(S) && !det.hands && !det.failed;
 addEventListener('online', () => { if (src && det.handErr) { det.handErr = false; if (tab === 'body' && !live && !stroke) panel(); draw(); } });
@@ -465,7 +465,8 @@ function srcPoint(q, W) {
   run(W.body); if (W.edge) { const d = at(W.edge, x/w, y/h); x += d[0]*w; y += d[1]*h; } run(W.face);
   // hai bước cuối giống hệt FS_FINAL: khoá nền rồi chặn ở mép ảnh
   let mx = x-bx, my = y-by; const L = Math.hypot(mx, my)/Math.max(w, h), D = W.lock && det.info.people && !swapped() && det.mask.dist;
-  if (D && L > 1e-6) { const ls = W.lockS ?? 1, sp = at(D, x/w, y/h)[0], gr = clamp((at(D, bx/w, by/h)[0]-sp)/L, 0, 1), t = clamp((sp-.005*ls)/(L*(2.6-1.3*gr)+.004*ls), 0, 1), k = 1-t*t*(3-2*t); mx *= k; my *= k; }
+  if (D && L > 1e-6) { const ls = W.lockS ?? 1, [sp, sure] = at(D, x/w, y/h), gr = clamp((at(D, bx/w, by/h)[0]-sp)/L, 0, 1), t = clamp((sp-.005*ls)/(L*(2.6-1.3*gr)+.004*ls), 0, 1), u = clamp((sp-.005*ls)/(L*2+.004*ls), 0, 1);
+    const a = t*t*(3-2*t), b = u < .5 ? u*4/3 : 1-(1-u)*(1-u)*4/3, k = 1-a-(Math.max(a, b)-a)*sure*(1-gr); mx *= k; my *= k; }
   const lim = (m, b, n) => { const r = Math.min(Math.abs(m)/(Math.max(m >= 0 ? n-b : b, 0)*.7+1e-4), 1e4); return b+m/Math.sqrt(Math.sqrt(1+r**4)); };
   return [lim(mx, bx, w), lim(my, by, h)];
 }
@@ -562,7 +563,7 @@ function compose() {
   if (!patches.length) { full = full0; src = src0; if (PHONE) freeComp(); }
   else { if (!comp || comp.p !== patches) { freeComp(); const c = Shape.mk(full0.width, full0.height), x = c.getContext('2d', { willReadFrequently:true }); x.drawImage(full0, 0, 0); for (const p of patches) x.drawImage(p.c, p.x, p.y); comp = { p:patches, full:c, src:toCanvas(c, PREVIEW) }; }
     full = comp.full; src = comp.src; }
-  const holes = patches.filter(p => p.bg && p.hole); det.mask = holes.length ? { canvas:cutSeg(holes) } : base.mask || (base.mask = { canvas:det.seg });
+  const holes = patches.filter(p => p.bg && p.hole); det.mask = holes.length ? { canvas:cutSeg(holes), img:src, hair:det.hair } : base.mask || (base.mask = { canvas:det.seg, img:src0, hair:det.hair });
   ghosts(holes); handMask(); prepare(); engine.setField(field);
 }
 function patchSrc({ full:f, src:s }, p) {
@@ -953,7 +954,7 @@ async function recFile(file, r, stopped) {
     const z = fitIn(bmp.width, bmp.height); f = bmp.big && z > .999 ? bmp : toCanvas(bmp, Math.max(bmp.width, bmp.height)*z); if (f !== bmp) drop(bmp); s0 = toCanvas(f, PREVIEW); trash.push(f, s0);
     let t; try { await Promise.race([Detect.load(), new Promise((_, no) => { t = setTimeout(no, 60000, new Error('slow')); })]); d = await Detect.run(s0); } catch (e) { console.warn(e); d = { faces:[], poses:[], failed:true, ...Detect.analyse(s0, [], null) }; } finally { clearTimeout(t); }
     trash.push(d.seg, d.hair); if (stopped()) return null;
-    d.mask = { canvas:d.seg }; d.gone = d.faces.map(() => false); d.goneP = d.poses.map(() => false); let err;
+    d.mask = { canvas:d.seg, img:s0, hair:d.hair }; d.gone = d.faces.map(() => false); d.goneP = d.poses.map(() => false); let err;
     for (const k of [1, 1, .8, .6]) { let q = null; const was = [S, full, det, field]; // vẽ xong trong một lượt nên mượn tạm các biến của ảnh đang chỉnh
       try { try { full = f; det = d; field = null; S = fresh(); putRec(S, r, -1); q = shoot(k); } finally { [S, full, det, field] = was; }
         const blob = await new Promise(ok => q.c.toBlob(ok, 'image/jpeg', .95)); if (!blob || bad(q.E)) throw new Error('toBlob');
