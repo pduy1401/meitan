@@ -64,7 +64,7 @@ function open({ image, ratio = 'free', rect = null, title = 'Cắt xoay', lock =
     <p id="crHelp" hidden>Phím mũi tên dời ảnh, cộng và trừ để phóng, Shift với mũi tên đổi cỡ khung.</p>
     <div class="cr-panel">
       <div class="cr-tools" role="group" aria-label="Xoay và lật"><button type="button" data-a="turn">${svg(I.turn)}Xoay 90°</button><button type="button" data-a="fliph">${svg(I.fliph)}Lật ngang</button><button type="button" data-a="flipv">${svg(I.flipv)}Lật dọc</button><button type="button" data-a="reset">${svg(I.reset)}Đặt lại</button></div>
-      <div class="cr-angle"><label for="crAngle">Chỉnh nghiêng</label><input type="range" id="crAngle" min="-45" max="45" step="0.1" value="0"><button type="button" data-a="zero" title="Về 0°"></button></div>
+      <div class="cr-angle"><label for="crAngle">Chỉnh nghiêng</label><input type="range" id="crAngle" data-fine min="-45" max="45" step="0.1" value="0"><button type="button" data-a="zero" title="Về 0°"></button></div>
       <div class="cr-ratios" data-fade role="group" aria-label="Tỉ lệ khung">${RATIOS.map(([r, t]) => `<button type="button" data-r="${r}">${shape(r)}${t}</button>`).join('')}</div>
       <div class="cr-foot"><button type="button" class="cr-ico" data-a="close" aria-label="Huỷ cắt xoay" title="Huỷ">${svg(I.x)}</button><div><h2 id="crTitle">Cắt xoay</h2><span class="cr-size"></span></div><button type="button" class="cr-ico" data-a="ok" aria-label="Áp dụng" title="Áp dụng">${svg(I.ok)}</button></div>
     </div>

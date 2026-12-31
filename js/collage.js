@@ -235,13 +235,14 @@ function open({ current } = {}) {
   }
   function fitLayout() { const n = photos().length; if (n > S.layout.n) setLayout(LAYOUTS.find(L => L.n >= n)); }
   function addFiles(list, at = -1) {
-    const files = [...list]; if (!files.length) return queue;
+    const files = [...list], old = at >= 0 ? order[at] : null; if (!files.length) return queue; // nhớ ảnh cần thay, vì ô có thể bị đổi chỗ trong lúc mở tệp
+    const spot = () => old ? order.indexOf(old) : order[at] === null ? at : -1;
     return queue = queue.then(async () => {
       let bad = 0, net = false, over = 0, k = 0;
       for (const f of files) {
-        if (!alive) return; k++; const swapIn = at >= 0 && order[at]; if (!swapIn && photos().length >= MAX) { over = files.length - k + 1; break; }
+        if (!alive) return; k++; const swapIn = at >= 0 && order[spot()]; if (!swapIn && photos().length >= MAX) { over = files.length - k + 1; break; }
         busy(files.length > 1 ? `Đang mở ảnh ${k}/${files.length}…` : 'Đang mở ảnh…');
-        try { const bmp = await decode(f); if (!alive) { drop(bmp); return; } putPhoto(makePhoto(bmp, f), at); at = -1; added = dirty = true; hideShare(); }
+        try { const bmp = await decode(f); if (!alive) { drop(bmp); return; } const p = makePhoto(bmp, f); putPhoto(p, at >= 0 ? spot() : -1); at = -1; added = dirty = true; hideShare(); }
         catch (e) { console.error(e); bad++; net = net || (e && e.message === 'heic-net'); }
       }
       busy(); fitLayout(); refresh();
@@ -268,8 +269,8 @@ function open({ current } = {}) {
   }
   /* điện thoại: mở bảng chia sẻ để lưu thẳng vào Ảnh; vẽ lâu quá thì phải chạm thêm một lần */
   async function share(f, low, again) {
-    const r = await App.deliver(f); if (!alive || r === 'abort') return;
-    if (r === 'shared') { dirty = false; if (low) toast(`${low} ảnh kém nét hơn vì không đọc lại được tệp gốc.`); }
+    const r = await App.deliver(f); if (!alive) return; if (r === 'abort') { toast('Chưa lưu ảnh. Bấm Lưu ảnh để thử lại.'); return; }
+    if (r === 'shared') { dirty = false; toast('Đã chuyển ảnh sang mục bạn chọn.'+(low ? ` ${low} ảnh kém nét hơn vì không đọc lại được tệp gốc.` : '')); }
     else if (r === 'no' || again) download(f, low);
     else { hideShare(); $('.cg-toast').hidden = true; shareBtn = el('button', 'primary cg-share', 'Lưu vào Ảnh'); shareBtn.onclick = () => { hideShare(); share(f, low, true); }; root.append(shareBtn); }
   }

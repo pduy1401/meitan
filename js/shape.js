@@ -73,6 +73,7 @@ function faceOps(face, s, w, h, faces = []) {
   for (const [i, d, k] of [[0, -1, 'lipUpper'], [17, 1, 'lipLower']]) { o.move(P[i], mw*.62, mw*.18, 0, d*g(k)*mw*.06); o.move(P[i], mw*.62, mw*.18, 0, d*roll*mw*.05); }
   const bow = g('lipBow') + roll*.45;
   if (bow) { o.move(P[37], mw*.13, mw*.14, 0, -bow*mw*.034); o.move(P[267], mw*.13, mw*.14, 0, -bow*mw*.034); o.move(P[0], mw*.1, mw*.12, 0, bow*mw*.03); }
+  if (g('balance')) balanceOps(face, g('balance'), w, h, o);
   if (g('smile')) for (const [i, d] of [[61,-1],[291,1]]) o.move(P[i], mw*.4, mw*.38, d*g('smile')*mw*.03, -g('smile')*mw*.1);
   return o.list;
 }
@@ -134,12 +135,52 @@ function edgeBasis(face, faces, w, h, gw, gh) {
   }
   const out = { faces, ratio:w/h, gw, gh, sx:fw/w, sy:fw/h, ids:new Int32Array(ids), sides:new Uint8Array(sides), cells:new Float32Array(cells) }; edgeCache.set(face, out); return out;
 }
+/* ---------- cân đối ----------
+   Đo hai bên so với đường giữa mặt rồi đưa mỗi bên về mức trung bình của cả hai. Đầu nghiêng không tính là lệch;
+   mặt quay sang bên thì hai bên vốn không bằng nhau nên tắt dần. */
+const BROW3 = [[[70,46],[300,276]], [[105,52],[334,282]], [[107,55],[336,285]]], BAL = ['cheek', 'jaw', 'vline'];
+function balanceFrame(face, w, h) {
+  const { P, fw } = frame(face, w, h), d = [0, 0];
+  // độ nghiêng của đầu lấy chủ yếu theo trục trán-mũi-cằm: mắt, mày, môi lệch thì bộ nhận diện hay xoay cả hai bên viền mặt theo
+  for (const [a, b, k, q] of [[10,152,4,1],[168,2,1,1],[234,454,.5],[132,361,.5]]) { const e = sub(P[b], P[a]), l = (len(e) || 1)/k; d[0] += (q ? e[1] : e[0])/l; d[1] += (q ? -e[0] : e[1])/l; }
+  const L = len(d) || 1, u = [d[0]/L, d[1]/L], v = [-u[1], u[0]], X = p => p[0]*u[0]+p[1]*u[1], Y = p => p[0]*v[0]+p[1]*v[1];
+  // đường giữa: đường thẳng khớp nhất với trán, gốc mũi, chân mũi, môi, cằm
+  const M = [10, 168, 2, 17, 152].map(i => P[i]), mx = M.reduce((t, p) => t+X(p), 0)/5, my = M.reduce((t, p) => t+Y(p), 0)/5, k = M.reduce((t, p) => t+(X(p)-mx)*(Y(p)-my), 0)/(M.reduce((t, p) => t+(Y(p)-my)**2, 0) || 1);
+  const a = Math.abs(X(P[1])-X(P[234])), b = Math.abs(X(P[454])-X(P[1])), turn = Math.abs(a-b)/(a+b || 1);
+  return { P, u, v, fw, Y, off:p => X(p)-mx-k*(Y(p)-my), on:1-ease((turn-.1)/.16) };
+}
+/* mức còn tác dụng theo độ quay của mặt: 1 là nhìn thẳng, 0 là quay hẳn sang bên */
+const facing = (face, w, h) => balanceFrame(face, w, h).on;
+function balanceOps(face, amt, w, h, o) {
+  const B = balanceFrame(face, w, h), { P, u, v, fw, Y, off } = B, g = amt*B.on, T = []; if (g < .004) return;
+  const pair = (l, r, rx, ry, kx) => { const dy = (Y(r)-Y(l))/2, dx = -(off(r)+off(l))/2*kx; T.push([l, rx, ry, dx, dy], [r, rx, ry, dx, -dy]); };
+  const eye = EYES.map(E => { const a = P[E.up[0]], b = P[E.up[8]], ew = dist(a, b); return { c:mid(mid(a, b), mid(P[E.top], P[E.bot])), ew, open:dist(P[E.top], P[E.bot])/(ew || 1) }; }), ew = (eye[0].ew+eye[1].ew)/2;
+  const brow = BROW3.map(q => q.map(([a, b]) => mid(P[a], P[b]))), bx = (dist(brow[0][0], brow[2][0])+dist(brow[0][1], brow[2][1]))/4; for (const [l, r] of brow) pair(l, r, bx, ew*.45, .5);
+  pair(eye[0].c, eye[1].c, ew*1.1, ew*.62, .5);
+  const mw = Math.max(dist(P[61], P[291]), fw*.25); pair(P[61], P[291], mw*.42, mw*.4, .5); T.push([mid(P[13], P[14]), mw*.42, mw*.4, -(off(P[61])+off(P[291]))/4, 0]);
+  // bỏ chênh lệch li ti do nhận diện, chặn mức dời, rồi trừ phần các vùng chồng lên nhau để mỗi điểm tới đúng chỗ
+  const cap = (x, y, m) => { const l = Math.hypot(x, y)/m; return 1/Math.sqrt(1+l*l); }, W = T.map(p => T.map(q => { const d = sub(p[0], q[0]), t = ((d[0]*u[0]+d[1]*u[1])/q[1])**2+((d[0]*v[0]+d[1]*v[1])/q[2])**2; return t >= 1 ? 0 : (1-t)**2; }));
+  const want = T.map(q => { const l = q[3]**2+q[4]**2, k = cap(q[3], q[4], fw*.036)*l/(l+(fw*.003)**2); return [q[3]*k, q[4]*k]; }), A = want.map(q => [...q]);
+  for (let n = 0; n < 8; n++) A.forEach((a, j) => { for (const c of [0, 1]) a[c] = want[j][c]-A.reduce((t, b, i) => i === j ? t : t+b[c]*W[j][i], 0); });
+  T.forEach((q, i) => { const k = g*cap(...A[i], fw*.055); o.move(q[0], q[1], q[2], A[i][0]*k, A[i][1]*k, u); });
+  // độ mở hai mắt; một mắt đang nhắm hay nháy thì để yên
+  const lo = Math.min(eye[0].open, eye[1].open), hi = Math.max(eye[0].open, eye[1].open); if (lo > hi*.6) { const k = Math.min(.1, (hi/lo-1)*.5)*g; eye.forEach(e => o.scale(e.c, e.ew*1.05, e.ew*.6, 0, e.open === hi ? k : -k, u)); }
+}
+/* hàm: chênh lệch hai bên đổi thành mức của ba thanh dời viền, bên rộng thu vào, bên hẹp nở ra; nhờ vậy cổ và nền được giữ như các thanh khác */
+function balanceEdge(face, amt, w, h) {
+  const B = balanceFrame(face, w, h), g = amt*B.on; if (g < .004) return null;
+  const Q = HALF.map(L => L.map(i => B.P[i])), diff = t => (B.off(at(Q[1], t/18))+B.off(at(Q[0], t/18)))/2/B.fw, turn = (diff(6)+diff(7)+diff(8))/3; // gò má ít khi lệch: chênh ở đó coi như do mặt hơi quay
+  const N = BAL.map(() => [0, 0, 0]), z = [0, 0, 0];
+  for (let t = 8.5; t <= 17; t += .5) { const e = diff(t)-turn*(1-.8*unit((t-8)/10)), d = e*e*e/(e*e+.004**2), r = BAL.map(k => { const [c, l, m, s] = EDGE[k], q = (t-c)/(t < c ? l : m); return Math.abs(q) >= 1 ? 0 : s*(.5+.5*Math.cos(Math.PI*q)); }); r.forEach((a, i) => { z[i] += a*d; r.forEach((b, j) => { N[i][j] += a*b; }); }); }
+  const c = [0, 0, 0]; for (let n = 0; n < 60; n++) c.forEach((_, i) => { c[i] = (z[i]-N[i].reduce((t, a, j) => j === i ? t : t+a*c[j], 0))/(N[i][i]*1.08); });
+  return Object.fromEntries(BAL.map((k, i) => [k, g*c[i]/Math.sqrt(1+(c[i]/.5)**2)]));
+}
 /* mức của từng thanh ở mỗi bên; tổng thể cộng riêng từng bên thì tăng chậm lại sau mức 1 */
 const level = x => { const a = Math.abs(x); return a <= 1 ? x : Math.sign(x)*(1+.3*(1-Math.exp((1-a)/.3))); };
-const levels = s => ['L', 'R'].flatMap(z => EK.map(k => level((s[k] || 0)+(s[k+z] || 0)+((s.natural || 0)+(s['natural'+z] || 0))*(NATURAL[k] || 0))));
+const levels = (s, b) => ['L', 'R'].flatMap(z => EK.map(k => (b && b[k] || 0)*(z === 'R' ? 1 : -1)+level((s[k] || 0)+(s[k+z] || 0)+((s.natural || 0)+(s['natural'+z] || 0))*(NATURAL[k] || 0))));
 /* trường dịch chuyển (toạ độ 0..1, từ ảnh kết quả về ảnh gốc) của mọi khuôn mặt, null nếu không chỉnh */
 function edgeField(faces, states, w, h) {
-  const C = faces.map((f, i) => levels(states[i] || {})); if (!C.some(c => c.some(Boolean))) return null;
+  const C = faces.map((f, i) => { const s = states[i] || {}; return levels(s, s.balance ? balanceEdge(f, s.balance, w, h) : null); }); if (!C.some(c => c.some(Boolean))) return null;
   // lưới vừa đủ mịn cho khuôn mặt nhỏ nhất (khoảng 100 ô ngang mặt), ảnh cận mặt thì thưa hơn cho nhẹ máy
   const big = Math.max(w, h), G = Math.max(192, Math.min(384, Math.ceil(100*big/Math.min(...faces.map(f => frame(f, w, h).fw))/64)*64));
   const gw = Math.max(8, Math.round(G*w/big)), gh = Math.max(8, Math.round(G*h/big)), key = gw+'x'+gh+':'+C.join('|'); // không đổi gì thì trả lại đúng trường cũ
@@ -392,5 +433,5 @@ function buildMakeup(faces, states, w, h) {
   });
   return [tint, mu, buildNeck(faces, states, w, h)];
 }
-window.Shape = { BOX:true, EK:EK.filter(k => k !== 'chinSharp'), edgeField, distField, faceOps, bodyOps, stretch, buildMasks, buildMakeup, buildContour, CONTOUR, frame, dist, mid, mk, LIP_OUT, LIP_IN, OVAL };
+window.Shape = { BOX:true, EK:EK.filter(k => k !== 'chinSharp'), edgeField, distField, facing, faceOps, bodyOps, stretch, buildMasks, buildMakeup, buildContour, CONTOUR, frame, dist, mid, mk, LIP_OUT, LIP_IN, OVAL };
 })();

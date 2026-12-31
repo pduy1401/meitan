@@ -73,6 +73,7 @@
         <p><span class="wide">hoặc dán bằng Ctrl+V. </span>Nhận cả ảnh HEIC của iPhone.</p>
         <div class="start"><button type="button" class="primary" id="open2">Chọn ảnh</button><button type="button" id="id0">Ảnh thẻ</button><button type="button" id="collage0">Ghép ảnh</button></div>
         <p class="safe">Ảnh được xử lý ngay trên máy bạn, không tải lên mạng.</p>
+        <button type="button" id="install" hidden>Thêm vào màn hình chính</button>
       </div>
       <div id="badge" hidden>Ảnh gốc</div>
       <div id="busy" role="status" hidden>Đang nhận diện…</div>
@@ -104,7 +105,11 @@
 if (location.protocol === 'https:') {
   document.head.append(Object.assign(document.createElement('link'), { rel:'manifest', href:'manifest.webmanifest' }));
   if ('serviceWorker' in navigator) addEventListener('load', () => {
-    navigator.serviceWorker.register('sw.js').catch(e => console.warn(e));
+    // có bản mới đã tải đủ: chỉ đổi sang khi chưa ai chạm vào màn hình đầu, không thì đợi lần mở sau
+    const S = navigator.serviceWorker, had = !!S.controller; let used = false, asked = false; for (const n of ['pointerdown', 'keydown', 'dragenter']) addEventListener(n, () => { used = true; }, { capture:true, once:true });
+    const calm = () => !used && window.App && App.idle;
+    S.addEventListener('controllerchange', () => { if (asked && calm()) location.reload(); });
+    S.register('sw.js').then(r => { const up = () => { if (had && r.waiting && !asked && calm()) { asked = true; r.waiting.postMessage('go'); } }; const wait = () => r.installing && r.installing.addEventListener('statechange', up); up(); wait(); r.addEventListener('updatefound', wait); }).catch(e => console.warn(e));
     // nhận diện tải xong mới lưu để dùng lúc mất mạng, khỏi tải hai lần
     navigator.serviceWorker.ready.then(r => Detect.load().then(() => r.active.postMessage('core'))).catch(() => {});
   });

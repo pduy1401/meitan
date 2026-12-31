@@ -36,13 +36,13 @@ float person(vec2 q){
 `;
 
 const MATTE = `// tách mép mịn (sợi tóc): tìm màu bên trong mF và bên ngoài mB quanh đó rồi xem điểm này nghiêng về bên nào
-vec3 mF,mB; float mBand,mSoft;
+vec3 mF,mB; float mBand,mSoft,mOld; // mOld: điểm này trùng màu với một chỗ chắc chắn là nền ở gần
 float matte(sampler2D m,int ch,vec2 q,float lodK){
   vec2 px=1./vec2(textureSize(m,0)); float seg=px.x*float(textureSize(uSrc,0).x), lod=max(0.,log2(seg)-1.);
-  vec3 c=textureLod(uSrc,q,max(0.,lodK)).rgb, c2=textureLod(uSrc,q,max(0.,lod-1.)).rgb; float a0=texture(m,q)[ch], s=0., n=1e-4, nf=1e-5, nb=1e-5, av=a0; vec3 F=c*1e-5, B=c*1e-5;
+  vec3 c=textureLod(uSrc,q,max(0.,lodK)).rgb, c2=textureLod(uSrc,q,max(0.,lod-1.)).rgb; float a0=texture(m,q)[ch], s=0., n=1e-4, nf=1e-5, nb=1e-5, av=a0; mOld=0.; vec3 F=c*1e-5, B=c*1e-5;
   for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ vec2 p=q+vec2(x,y)*px*1.3; vec3 d=textureLod(uSrc,p,lod).rgb-c2; float w=exp(-dot(d,d)*60.-float(x*x+y*y)*.3); s+=texture(m,p)[ch]*w; n+=w; }
   for(int i=0;i<36;i++){ float t=float(i)*2.4, r=sqrt((float(i)+.5)/36.); vec2 p=q+vec2(cos(t),sin(t))*r*10.*px; vec3 z=textureLod(uSrc,p,lod).rgb; float v=texture(m,p)[ch]; av+=v;
-    float f=smoothstep(.75,.97,v)*(1.2-r), b=(1.-smoothstep(.03,.25,v))*(1.2-r); F+=z*f; nf+=f; B+=z*b; nb+=b; }
+    float f=smoothstep(.75,.97,v)*(1.2-r), b=(1.-smoothstep(.03,.25,v))*(1.2-r); F+=z*f; nf+=f; B+=z*b; nb+=b; vec3 e=z-c; mOld=max(mOld,b*exp(-dot(e,e)*160.)); }
   mF=F/nf; mB=B/nb; mSoft=av/37.; vec3 d=mF-mB; float bil=smoothstep(.25,.75,s/n), a=clamp(dot(c-mB,d)/max(dot(d,d),1e-4),0.,1.);
   vec3 off=c-mix(mB,mF,a); float sure=smoothstep(.08,.28,length(d))*smoothstep(.1,.8,min(nf,nb))*exp(-dot(off,off)*30.);
   // khe hở giữa các lọn tóc sát mép: màu nền lộ rõ thì vẫn coi là nền
@@ -114,11 +114,12 @@ void main(){
     if(w>0.) s+=textureLod(uSrc,uv+d*R*uOutPx,lod)*w;
   }
   // sát người mà không gom được nền thì lấy nền ở xa hơn
-  if(s.a<.5) s+=textureLod(uSrc,uv,6.)*.5+textureLod(uSrc,uv,8.)*.01+vec4(textureLod(uRet,uv,0.).rgb,1.)*.0005;
+  // ảnh nét chỉ dùng khi cả ảnh không có chút nền nào, không thì khe hẹp giữa tóc và cổ vẫn đọc rõ nền
+  if(s.a<.5) s+=textureLod(uSrc,uv,6.)*.5+textureLod(uSrc,uv,7.)*.1+textureLod(uSrc,uv,8.)*.02+textureLod(uSrc,uv,10.)*.002+vec4(textureLod(uRet,uv,0.).rgb,1.)*1e-6;
   o=vec4(s.rgb/max(s.a,1e-5),1.);
 }`;
 const FS_BGMIX = HEAD + SHAPE + `
-uniform sampler2D uSrc,uSeg,uRet,uBg; uniform vec2 uSegPx; uniform float bgBlur,bgLight,bgColor,bgBright,bgSat,bgTemp,bgDim,scAmt,scRange,scFace; uniform int scKind; uniform float bgEdge,uBase;` + PERSON + FOCUS + BACK + MATTE + `
+uniform sampler2D uSrc,uSeg,uRet,uBg; uniform vec2 uSegPx; uniform float bgBlur,bgLight,bgColor,bgBright,bgSat,bgTemp,bgDim,scAmt,scRange,scFace; uniform int scKind,uPart; uniform float bgEdge,uBase;` + PERSON + FOCUS + BACK + MATTE + `
 float h1(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
 // màu riêng của khung cảnh, không đụng vào người
 vec3 bgTone(vec3 b){
@@ -129,8 +130,10 @@ vec3 bgTone(vec3 b){
 }
 void main(){
   vec3 c=texture(uRet,uv).rgb; float k=keepSharp(uv);
-  if(uNewK>0){ // đổi nền: tách lại mép cho sạch, bỏ màu nền cũ còn ám ở viền
-    float a=matte(uSeg,1,uv,log2(float(max(textureSize(uSrc,0).x,textureSize(uSrc,0).y))/uBase)), w=mix(.16,.46,min(1.,bgEdge*1.6)); vec2 sp=10./vec2(textureSize(uSeg,0)); vec3 R=c*1e-4; float rn=1e-4;
+  // uPart: 0 ghép luôn, 1 chỉ người (nhân sẵn alpha), 2 chỉ nền mới; tách ra để nắn người mà nền đứng yên
+  if(uNewK>0&&uPart<2){ // đổi nền: tách lại mép cho sạch, bỏ màu nền cũ còn ám ở viền
+    float a=matte(uSeg,1,uv,log2(float(max(textureSize(uSrc,0).x,textureSize(uSrc,0).y))/uBase)); a*=1.-smoothstep(.12,.3,mOld)*(1.-smoothstep(.35,.65,texture(uSeg,uv).g)); // hoa văn nền sát tóc, cổ áo: đừng nhầm là sợi tóc
+    float w=mix(.16,.46,min(1.,bgEdge*1.6)); vec2 sp=10./vec2(textureSize(uSeg,0)); vec3 R=c*1e-4; float rn=1e-4;
     for(int i=0;i<18;i++){ float t=float(i)*2.4, r=sqrt((float(i)+.5)/18.); vec2 p=uv+vec2(cos(t),sin(t))*r*sp; float f=smoothstep(.75,.97,texture(uSeg,p).g)*(1.2-r); R+=texture(uRet,p).rgb*f; rn+=f; } R/=rn;
     k=mix(smoothstep(.56-w,.54+w,a),smoothstep(.42,1.,mSoft)*a,smoothstep(.35,1.,bgEdge)*.9);
     vec3 F=clamp(mix(R,(c-(1.-a)*mB)/max(a,.05),smoothstep(.3,.9,a)),0.,1.); c=mix(c,F,mBand*(1.-smoothstep(.8,1.,a))); }
@@ -147,6 +150,7 @@ void main(){
         b=1.-(1.-b)*(1.-mix(warm,many,bgColor)*al); } }
   }
   b=bgTone(b);
+  float cut=k; if(uPart>0) k=uPart==1?1.:0.;
   vec3 x=mix(b,c,k);
   if(scKind>0&&scAmt>0.){ // ánh sáng: phủ lên cảnh nhiều, lên người ít hơn theo thanh "Chiếu lên người"
     vec2 p=(uv-.5)*vec2(1.,uAspect)/max(1.,uAspect); float R=mix(.25,1.1,scRange), am=scAmt*mix(1.,mix(.12,1.,scFace),k); vec3 L=vec3(0);
@@ -161,7 +165,7 @@ void main(){
       float l=bar*win; x*=mix(vec3(1.),mix(vec3(.5,.52,.6),vec3(1.16,1.08,.94),l),am); }                                                                                   // nắng qua rèm
     if(scKind==7){ vec2 a=(uv-uFocus)*vec2(1.,uAspect)/max(1.,uAspect); float f=1.-smoothstep(R*.22,R*.95,length(a)); x*=mix(1.,mix(.3,1.05,f),am); x=1.-(1.-x)*(1.-g*.2*am*f); }          // tâm điểm
     x=1.-(1.-clamp(x,0.,1.))*(1.-clamp(L*am,0.,1.)); }
-  o=vec4(clamp(x,0.,1.),1.);
+  o=vec4(clamp(x,0.,1.),1.); if(uPart==1) o*=cut;
 }`;
 
 /* bản thường dùng cho mọi ảnh; bản X (bóng dầu, tạo khối, tóc) chỉ dịch khi dùng tới */
@@ -307,6 +311,11 @@ void main(){
 
 const FS_FINAL = HEAD + `
 uniform sampler2D uSrc, uOps, uField, uEdge, uDist; uniform sampler3D uLut; uniform float uLock, uLockS, uHasEdge;
+uniform sampler2D uBack; uniform int uSplit;
+// nền mới nằm ở lớp riêng: 1 ghép trước khi chỉnh màu, 2 ghép sau cùng (nền ảnh thẻ giữ đúng màu đã chọn)
+vec2 gB;
+vec3 tap(vec2 q){ vec4 f=texture(uSrc,q); if(uSplit<1) return f.rgb; vec3 b=texture(uBack,q+gB).rgb; return uSplit<2?f.rgb+b*(1.-f.a):mix(b,min(f.rgb/max(f.a,.02),1.),smoothstep(.02,.2,f.a)); }
+uniform sampler2D uCurve; uniform float uHasCurve, uHasHsl; uniform vec3 uHsl[8];
 uniform vec2 uIn, uOut; uniform int uBody, uFace; uniform float uYs[6], uYo[6]; uniform float uHasField;
 uniform float bright,contrast,high,shadow,satur,vib,temp,tint,fade,sharp,vignette,grain,uLutAmt,clarity,hue,deblur,denoise,uBase;
 vec2 warp(vec2 p,int from,int to){
@@ -321,12 +330,26 @@ vec2 warp(vec2 p,int from,int to){
   return q;
 }
 float hash(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+// chỉnh riêng từng màu: mỗi sắc nằm giữa hai màu mốc nên chuyển êm; màu gần xám gần như đứng yên
+vec3 hslTune(vec3 c){
+  float C[9]=float[9](0.,30.,60.,120.,180.,225.,270.,315.,360.);
+  float mx=max(c.r,max(c.g,c.b)), mn=min(c.r,min(c.g,c.b)), d=mx-mn, l=(mx+mn)*.5, L=lum(c); if(d<1e-4) return c;
+  float h=60.*(mx==c.r?mod((c.g-c.b)/d+6.,6.):mx==c.g?(c.b-c.r)/d+2.:(c.r-c.g)/d+4.), s=min(1.,d/(1.-abs(2.*l-1.)+1e-5)); vec3 k=vec3(0);
+  for(int i=0;i<8;i++) if(h>=C[i]&&h<=C[i+1]){ k=mix(uHsl[i],uHsl[(i+1)%8],smoothstep(0.,1.,(h-C[i])/(C[i+1]-C[i]))); break; }
+  float g=smoothstep(.02,.16,d); h+=k.x*30.*g; s=k.y>0.?s+k.y*s*(1.-s)*1.2*g:s*(1.+k.y); s=clamp(s,0.,1.);
+  vec3 n=mod(vec3(0.,8.,4.)+h/30.,12.); c=l-s*min(l,1.-l)*max(vec3(-1),min(min(n-3.,9.-n),1.));
+  c+=L-lum(c); // đổi sắc hay độ đậm thì giữ nguyên độ sáng
+  if(k.z<=0.) return clamp(c*(1.+k.z*.6*g),0.,1.);
+  // sáng lên theo tỉ lệ để màu tối giữ sắc và không nổi nhiễu; màu đã sáng mới pha thêm trắng
+  c=max(c,0.); float m=max(c.r,max(c.g,c.b)), a=k.z*1.2*max(g,smoothstep(.12,.34,d/(mx+.06))); c*=(1.+a)/(1.+a*min(m,1.));
+  return clamp(mix(c,vec3(1),k.z*.5*g*smoothstep(.3,.95,m)),0.,1.);
+}
 vec3 hueRot(vec3 c,float a){ vec3 k=vec3(.57735); float s=sin(a),co=cos(a); return c*co+cross(k,c)*s+k*dot(k,c)*(1.-co); }
 void main(){
   vec2 u=uv;
   float y=u.y*uOut.y, ys=y;
   for(int i=0;i<5;i++) if(y>=uYo[i] && uYo[i+1]>uYo[i]) ys = uYs[i]+(y-uYo[i])*(uYs[i+1]-uYs[i])/(uYo[i+1]-uYo[i]);
-  vec2 p0=vec2(u.x, ys/uIn.y); if(uHasField>.5) p0+=texture(uField,p0).xy;
+  vec2 p0=vec2(u.x, ys/uIn.y), pn=p0; if(uHasField>.5) p0+=texture(uField,p0).xy;
   vec2 p=p0*uIn, pb=p;
   p=warp(p,0,uBody); if(uHasEdge>.5) p+=texture(uEdge,p/uIn).xy*uIn; p=warp(p,uBody,uFace);
   // khoá nền: ngoài viền người, độ dời tắt hẳn trong một dải hẹp nên cảnh phía sau đứng yên
@@ -335,22 +358,22 @@ void main(){
     p=pb+m*(1.-uLock*smoothstep(0.,L*mix(2.6,1.3,gr)+.004*uLockS,sp-.005*uLockS)); } }
   // không lấy điểm ngoài khung ảnh, tránh kéo sọc ở mép
   vec2 dv=p-pb, e=max(mix(pb,uIn-pb,step(0.,dv)),0.)*.7+1e-4, r4=min(abs(dv)/e,1e4); r4*=r4; r4*=r4; p=pb+dv/sqrt(sqrt(1.+r4));
-  vec2 s=p/uIn, px=1./uIn;
-  vec3 c=texture(uSrc,s).rgb;
+  vec2 s=p/uIn, px=1./uIn; gB=pn-s;
+  vec3 c=tap(s);
   // bước lấy mẫu tính theo điểm ảnh gốc, nên ảnh phóng lớn khi lưu vẫn nét như bản xem trước
   float rc=max(uIn.x,uIn.y)/uBase, r=max(1.,rc);
   if(denoise>0.){ vec3 a=c; float w=1., sg=mix(.03,.11,denoise);
-    for(int i=0;i<16;i++){ float t=float(i)*2.4; vec3 k=texture(uSrc,s+vec2(cos(t),sin(t))*r*.9*sqrt(float(i)+1.)*px).rgb, d=k-c; float q=exp(-dot(d,d)/(2.*sg*sg)); a+=k*q; w+=q; }
+    for(int i=0;i<16;i++){ float t=float(i)*2.4; vec3 k=tap(s+vec2(cos(t),sin(t))*r*.9*sqrt(float(i)+1.)*px), d=k-c; float q=exp(-dot(d,d)/(2.*sg*sg)); a+=k*q; w+=q; }
     c=mix(c,a/w,min(1.,denoise*1.4)); }
   if(deblur>0.){ // làm rõ viền trên độ sáng; bỏ qua nhiễu li ti và chặn quầng sáng quanh viền
     float L=lum(c), b1=0., b2=0., mn=L, mx=L;
-    for(int i=0;i<8;i++){ float t=float(i)*.7854; vec2 v=vec2(cos(t),sin(t))*r*px; float k=lum(texture(uSrc,s+v*1.2).rgb); b1+=k; mn=min(mn,k); mx=max(mx,k); b2+=lum(texture(uSrc,s+v*2.8).rgb); }
+    for(int i=0;i<8;i++){ float t=float(i)*.7854; vec2 v=vec2(cos(t),sin(t))*r*px; float k=lum(tap(s+v*1.2)); b1+=k; mn=min(mn,k); mx=max(mx,k); b2+=lum(tap(s+v*2.8)); }
     float d=(L-b1/8.)*1.9+(L-b2/8.)*1.; d*=smoothstep(.004+.03*denoise,.03+.09*denoise,abs(d));
     c += clamp(L+d*deblur,mn-.035*deblur,mx+.035*deblur)-L; }
   if(sharp>0.||clarity!=0.){
-    vec3 n=(texture(uSrc,s+vec2(r,0)*px).rgb+texture(uSrc,s-vec2(r,0)*px).rgb+texture(uSrc,s+vec2(0,r)*px).rgb+texture(uSrc,s-vec2(0,r)*px).rgb)*.25;
+    vec3 n=(tap(s+vec2(r,0)*px)+tap(s-vec2(r,0)*px)+tap(s+vec2(0,r)*px)+tap(s-vec2(0,r)*px))*.25;
     c += (c-n)*sharp*1.8;
-    if(clarity!=0.){ vec3 g=vec3(0); for(int i=0;i<12;i++){ float a=float(i)*2.4, q=rc*3.2*sqrt(float(i)+1.); g+=texture(uSrc,s+vec2(cos(a),sin(a))*q*px).rgb; }
+    if(clarity!=0.){ vec3 g=vec3(0); for(int i=0;i<12;i++){ float a=float(i)*2.4, q=rc*3.2*sqrt(float(i)+1.); g+=tap(s+vec2(cos(a),sin(a))*q*px); }
       c += (lum(c)-lum(g/12.))*clarity*.9; }
   }
   c=clamp(c,0.,1.);
@@ -366,10 +389,13 @@ void main(){
   l=lum(c); float mx=max(c.r,max(c.g,c.b)), mn=min(c.r,min(c.g,c.b));
   c = mix(vec3(l), c, max(0.,1.+satur + vib*(1.-clamp(mx-mn,0.,1.))*.9*min(1.,1.+satur)));
   c = clamp(c,0.,1.);
+  if(uHasHsl>.5) c = hslTune(c);
+  if(uHasCurve>.5){ vec3 q=c*(255./256.)+.5/256.; c=clamp(vec3(texture(uCurve,vec2(q.r,.5)).r,texture(uCurve,vec2(q.g,.5)).g,texture(uCurve,vec2(q.b,.5)).b),0.,1.); }
   if(uLutAmt>0.) c = mix(c, texture(uLut, c*(24./25.)+.5/25.).rgb, uLutAmt);
   c = mix(c, c*.82+.12, fade);
   vec2 v=uv-.5; c *= 1.-vignette*smoothstep(.12,.62,dot(v,v)*1.3)*1.1;
   if(grain>0.){ vec2 g=floor(uv*uOut/r); c += (hash(g)+hash(g+17.3)-1.)*grain*.17*min(1.,rc)*(1.-lum(c)*.55); }
+  if(uSplit>1) c=mix(texture(uBack,pn).rgb,clamp(c,0.,1.),texture(uSrc,s).a);
   o=vec4(clamp(c,0.,1.),1.);
 }`;
 
@@ -383,6 +409,17 @@ const BLUR_KEYS = ['bgBlur','bgHl','bgShape','bgRegion','bgX','bgY','bgSize','bg
 /* nền chuyển màu: 1 là một màu (lấy bgC), 2-5 như dưới đây, 6 là ảnh riêng */
 const GRAD = [['#d6e9f8','#7fb0dc',2],['#ffe6d6','#f0a3b4',2],['#ccd0d5','#565a62',3],['#dccff3','#8b9cd6',2]], rgb = h => [1,3,5].map(i => parseInt(h.slice(i,i+2),16)/255);
 const MAX_OPS = 1024, LUT_N = 25;
+/* tám màu mốc của phần Từng màu; khoá trạng thái là hsl + số màu + h, s, l */
+const HSL_KEYS = [0,1,2,3,4,5,6,7].map(i => ['h','s','l'].map(c => 'hsl'+i+c));
+/* đường cong qua các điểm [vào, ra], đi đều giữa các điểm nên không vọt quá */
+function curveFn(P) {
+  const n = P.length, d = [], m = []; for (let i = 0; i < n-1; i++) d.push((P[i+1][1]-P[i][1])/Math.max(1e-4, P[i+1][0]-P[i][0]));
+  for (let i = 0; i < n; i++) m.push(i === 0 ? d[0] : i === n-1 ? d[n-2] : d[i-1]*d[i] <= 0 ? 0 : 2*d[i-1]*d[i]/(d[i-1]+d[i]));
+  return x => { if (x <= P[0][0]) return P[0][1]; if (x >= P[n-1][0]) return P[n-1][1]; let i = 0; while (x > P[i+1][0]) i++; const h = P[i+1][0]-P[i][0], t = (x-P[i][0])/h, a = t*t, b = a*t;
+    return Math.max(0, Math.min(1, (2*b-3*a+1)*P[i][1]+(b-2*a+t)*h*m[i]+(3*a-2*b)*P[i+1][1]+(b-a)*h*m[i+1])); };
+}
+/* gộp đường chung và ba đường màu thành một bảng 256 mức */
+function curveTable(c) { const [m, ...q] = ['m','r','g','b'].map(k => c[k] ? curveFn(c[k]) : x => x), d = new Float32Array(1024); for (let i = 0; i < 256; i++) { const x = m(i/255); q.forEach((f, k) => { d[i*4+k] = f(x); }); d[i*4+3] = 1; } return d; }
 
 class Engine {
   constructor(canvas) {
@@ -505,13 +542,20 @@ class Engine {
     gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, LUT_N, LUT_N, LUT_N, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
     this._params(gl.TEXTURE_3D, gl.LINEAR, gl.LINEAR);
   }
+  setCurve(c) {
+    const key = c ? JSON.stringify(c) : ''; if (!c && this.tex.curve) return; if (this.tex.curve && key === this.lastCurve) return; this.lastCurve = key;
+    const gl = this.gl, t = this.tex.curve || (this.tex.curve = gl.createTexture()); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, 256, 1, 0, gl.RGBA, gl.FLOAT, curveTable(c || {})); this._params(gl.TEXTURE_2D, gl.LINEAR, gl.LINEAR);
+  }
   setField(field) { this.hasField = !!field; if (field) this._float('field', field); }
 
-  /* skin/color: giá trị -1..1; warp: {body, face, edge, lock, lockS, ys, yo} */
+  /* skin/color: giá trị -1..1; warp: {body, face, edge, lock, lockS, ys, yo}; opt.plain: nền mới không theo phần chỉnh màu */
   render(skin, color, warp, lutAmt, opt = {}) {
     if (this.gl.isContextLost()) { this.err = this.gl.CONTEXT_LOST_WEBGL; return; }
     const gl = this.gl, T = this.tex, base = Math.min(1600, this.srcMax || Math.max(this.w, this.h)), hairOn = skin.hair > 0 && !!this.hair, X = hairOn || skin.shine > 0 || this.hasCt, R = this._fbo('ret', this.w, this.h, false);
     const key = JSON.stringify(Object.keys(RETOUCH_KEYS).map(k => skin[k] || 0).concat(X_KEYS.map(k => skin[k] || 0), skin.hairColor || '')), swap = skin.bgNew > 0 && !!this.info.people, bg = swap || skin.bgBlur > 0 || skin.bgLight > 0 || BG_TONE.some(k => skin[k]) || (skin.scKind > 0 && skin.scAmt > 0); let out = R;
+    // có nắn hình thì nền mới để riêng một lớp, chỉ người bị nắn
+    const split = !swap ? 0 : opt.plain ? 2 : warp.body.length || warp.face.length || warp.edge || (this.hasField && !opt.noField) ? 1 : 0; let back = null;
     if (this.dirty || key !== this.lastSkin) {
       this._pass(X ? 'retouchX' : 'retouch', R.f, this.w, this.h,
         [['uSrc', T.src], ['uAB', this.f_ab.t], ['uMean', this.f_mean.t], ['uM1', T.m1], ['uM2', T.m2], ['uSeg', T.seg], ['uTint', T.tint], ['uMakeup', T.makeup], ['uNeck', T.neck], ...(X ? [['uContour', this.hasCt ? T.contour : T.neck], ['uHair', this._lazy('hair', this.hair)]] : [])],
@@ -527,7 +571,9 @@ class Engine {
       // làm nhoè ở cỡ cố định nên bản lưu giống hệt bản xem trước
       const q = (this.fast ? 500 : 1000)/Math.max(this.w, this.h), bw = Math.max(8, Math.round(this.w*q)), bh = Math.max(8, Math.round(this.h*q));
       const A = this._fbo('bgA', bw, bh, true), B = this._fbo('bgB', bw, bh, true), D = out = this._fbo('dof', this.w, this.h, false), 
-        keyOf = L => JSON.stringify([L.map(x => skin[x] ?? null), swap && skin.bgNew === 6 ? [warp.ys, warp.yo] : 0, bw]), k = keyOf([...BG_KEYS,...BLUR_KEYS,'scKind','bgEdge']), kb = keyOf(BLUR_KEYS), kp = keyOf(BLUR_KEYS.slice(1));
+        keyOf = L => JSON.stringify([L.map(x => skin[x] ?? null), swap && skin.bgNew === 6 ? [warp.ys, warp.yo] : 0, bw]), k = split+keyOf([...BG_KEYS,...BLUR_KEYS,'scKind','bgEdge']), kb = keyOf(BLUR_KEYS), kp = keyOf(BLUR_KEYS.slice(1));
+      // nền trơn hay đã mờ thì lớp nền nhỏ là đủ, đỡ bộ nhớ khi lưu ảnh lớn
+      if (split) { const low = (skin.bgNew === 1 || skin.bgBlur > 0) && !(skin.bgLight > 0) && !(skin.scKind > 0 && skin.scAmt > 0); back = this._fbo('back', low ? bw : this.w, low ? bh : this.h, false); }
       if (k !== this.lastBg) {
         const set = u => { gl.uniform2f(u.uSegPx, ...this.segPx); gl.uniform2f(u.uOutPx, 1/bw, 1/bh); const rg = swap ? 0 : skin.bgRegion || 0, fc = (rg && this.info.flash) || this.info.focus || [.5, .5]; gl.uniform2f(u.uFocus, rg && skin.bgX != null ? skin.bgX : fc[0], rg && skin.bgY != null ? skin.bgY : fc[1]); gl.uniform1f(u.uPeople, this.info.people && !rg ? 1 : 0); gl.uniform1i(u.uBand, rg === 2 ? 1 : 0); gl.uniform1f(u.uSize, rg ? .08+.62*(skin.bgSize ?? .45) : .4); gl.uniform1f(u.uGround, rg || swap ? 0 : this.info.ground || 0); gl.uniform1f(u.uAspect, this.h/this.w);
           const G = GRAD[skin.bgNew-2], ph = skin.bgNew === 6 && this.photo, a = ph ? this.w/warp.yo[5]/(ph.width/ph.height) : 1; gl.uniform1fv(u.uKs, warp.ys.map(y => y/this.h)); gl.uniform1fv(u.uKo, warp.yo.map(y => y/warp.yo[5]));
@@ -541,7 +587,8 @@ class Engine {
           gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, A.t); gl.generateMipmap(gl.TEXTURE_2D); this._params(gl.TEXTURE_2D, gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR); this.lastPre = kp; }
           this._pass('bokeh', B.f, bw, bh, [['uSrc', A.t], ['uRet', R.t]], set); this.lastBlur = kb;
         }
-        this._pass('bgmix', D.f, this.w, this.h, [['uSrc', T.src], ['uSeg', T.seg], ['uRet', R.t], ['uBg', B.t], N], set); this.lastBg = k;
+        const mix = (to, part) => this._pass('bgmix', to.f, to.w, to.h, [['uSrc', T.src], ['uSeg', T.seg], ['uRet', R.t], ['uBg', B.t], N], u => { set(u); gl.uniform1i(u.uPart, part); });
+        mix(D, split ? 1 : 0); if (split) mix(back, 2); this.lastBg = k;
       }
     }
     const ops = [...warp.body, ...warp.face].slice(0, MAX_OPS), nb = Math.min(warp.body.length, MAX_OPS);
@@ -552,18 +599,20 @@ class Engine {
     if (!T.field) { this.setField({ w: 1, h: 1, data: new Float32Array(2) }); this.hasField = false; }
     if (warp.edge) { if (warp.edge !== this.lastEdge) { this._float('edge', warp.edge); this.lastEdge = warp.edge; } } else if (!T.edge) this._float('edge', { w:1, h:1, data:new Float32Array(2) });
     if (!T.lut) { this.setLut(new Uint8Array(LUT_N ** 3 * 4)); this.hasLut = false; }
+    this.setCurve(color.curve);
     const ow = this.w, oh = Math.max(1, Math.round(warp.yo[5]));
     if (this.canvas.width !== ow || this.canvas.height !== oh) { this.canvas.width = ow; this.canvas.height = oh; }
     this._pass('final', null, ow, oh,
-      [['uSrc', out.t], ['uOps', T.ops], ['uField', T.field], ['uEdge', T.edge], ['uDist', T.dist], ['uLut', T.lut, true]],
+      [['uSrc', out.t], ['uOps', T.ops], ['uField', T.field], ['uEdge', T.edge], ['uDist', T.dist], ['uLut', T.lut, true], ['uCurve', T.curve], ['uBack', back ? back.t : T.curve]],
       (u) => {
         gl.uniform2f(u.uIn, this.w, this.h); gl.uniform2f(u.uOut, ow, warp.yo[5]);
         gl.uniform1i(u.uBody, nb); gl.uniform1i(u.uFace, ops.length);
         gl.uniform1fv(u.uYs, warp.ys); gl.uniform1fv(u.uYo, warp.yo);
         gl.uniform1f(u.uHasField, this.hasField && !opt.noField ? 1 : 0);
-        gl.uniform1f(u.uHasEdge, warp.edge ? 1 : 0); gl.uniform1f(u.uLock, warp.lock && this.info.people ? 1 : 0); gl.uniform1f(u.uLockS, warp.lockS ?? 1);
+        gl.uniform1f(u.uHasEdge, warp.edge ? 1 : 0); gl.uniform1i(u.uSplit, split); gl.uniform1f(u.uLock, warp.lock && this.info.people && !split ? 1 : 0); gl.uniform1f(u.uLockS, warp.lockS ?? 1);
         gl.uniform1f(u.uBase, base);
         for (const k of COLOR_KEYS) gl.uniform1f(u[k], color[k] || 0);
+        const hs = HSL_KEYS.flat().map(k => color[k] || 0); gl.uniform1f(u.uHasHsl, hs.some(Boolean) ? 1 : 0); gl.uniform3fv(u.uHsl, hs); gl.uniform1f(u.uHasCurve, color.curve ? 1 : 0);
         gl.uniform1f(u.uLutAmt, this.hasLut ? lutAmt : 0);
       });
     const e = this.err = this.strict ? this._errors() : 0; if (e) console.error('WebGL error', e);
@@ -571,5 +620,5 @@ class Engine {
   /* iPhone giới hạn tổng bộ nhớ canvas nên trả lại ngay */
   dispose() { const x = this.gl.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); this.canvas.width = this.canvas.height = 1; }
 }
-window.Engine = Engine; window.LUT_N = LUT_N; Engine.GRAD = GRAD;
+window.Engine = Engine; window.LUT_N = LUT_N; Engine.GRAD = GRAD; Engine.HSL = HSL_KEYS; Engine.curveFn = curveFn;
 })();

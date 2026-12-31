@@ -2,15 +2,15 @@
 (function () {
 'use strict';
 const CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21', M = 'https://storage.googleapis.com/mediapipe-models/';
-let ready, off, used = false, runs = 0, idle;
+let ready, ok = false, ever = false, off, used = false, runs = 0, idle;
 /* Safari 16 có OffscreenCanvas nhưng không có WebGL trong đó, mà thư viện lại chọn nhầm khi app chạy từ màn hình chính: tự đưa canvas cho nó */
 const board = () => { if (off == null) { off = false; try { const g = new OffscreenCanvas(1, 1).getContext('webgl2'); off = !!g; g.getExtension('WEBGL_lose_context').loseContext(); } catch {} } return off ? new OffscreenCanvas(1, 1) : document.createElement('canvas'); };
 /* điện thoại: ba mô hình chiếm chừng 270 MB nên trả lại khi lưu, khi ghép ảnh hoặc khi rảnh; mất mạng thì giữ vì có thể không tải lại được */
 const close = o => o && o.then(D => { for (const k in D) { const c = D[k].board; try { D[k].close(); } catch {} try { c.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext(); } catch {} } }, () => {});
-function free() { clearTimeout(idle); if (!used || runs || !(navigator.maxTouchPoints > 1) || !navigator.onLine) return; const o = ready; ready = null; close(o); }
+function free() { clearTimeout(idle); if (!used || runs || !(navigator.maxTouchPoints > 1) || !navigator.onLine) return; const o = ready; ready = null; ok = false; close(o); }
 const rest = () => { clearTimeout(idle); if (used && !runs) idle = setTimeout(free, 20000); };
 function load() {
-  return ready || (ready = (async () => {
+  if (ready) return ready; const all = (async () => {
     const V = await import(CDN + '/vision_bundle.mjs'), fs = await V.FilesetResolver.forVisionTasks(CDN + '/wasm');
     const base = path => ({ baseOptions: { modelAssetPath: M + path, delegate: 'CPU' }, runningMode: 'IMAGE', canvas: board() }), make = async (T, o) => { const t = await T.createFromOptions(fs, o); t.board = o.canvas; return t; };
     const [face, pose, seg] = await Promise.all([
@@ -18,8 +18,10 @@ function load() {
       make(V.PoseLandmarker, { ...base('pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task'), numPoses: 4 }),
       make(V.ImageSegmenter, { ...base('image_segmenter/selfie_multiclass_256x256/float32/1/selfie_multiclass_256x256.tflite'), outputConfidenceMasks: true, outputCategoryMask: false }),
     ]);
-    rest(); return { face, pose, seg };
-  })().catch(e => { ready = null; throw e; }));
+    return { face, pose, seg };
+  })();
+  // tải quá 5 phút vẫn chưa xong thì coi như hỏng, để bấm Thử lại được
+  return ready = Promise.race([all, new Promise((_, no) => setTimeout(no, 300000, new Error('models-slow')))]).then(D => { ok = ever = true; rest(); return D; }, e => { ready = null; close(all); throw e; });
 }
 const avg = (f, i) => f.reduce((s, p) => s + p[i], 0) / f.length;
 
@@ -53,12 +55,14 @@ async function run(src) {
     seg = Shape.mk(w*s, h*s); seg.getContext('2d').drawImage(c, 0, 0, seg.width, seg.height);
     // tóc giữ ở một ảnh riêng, cùng cỡ, mép mềm
     { const t = ms[1].getAsFloat32Array(); for (let i = 0; i < t.length; i++) d.data[i*4] = d.data[i*4+1] = d.data[i*4+2] = Math.min(1, t[i])*255; x.putImageData(d, 0, 0); hair = Shape.mk(seg.width, seg.height); hair.getContext('2d').drawImage(c, 0, 0, hair.width, hair.height); }
-    const found = keepPeople(seg, faces, poses);
+    // đồ đội đầu, và cả búi tóc nhiều khi, bị xếp vào nhóm "khác" (ms[5]): kênh G của ảnh phụ
+    const top = Shape.mk(seg.width, seg.height); { const t = ms[1].getAsFloat32Array(), u = ms[5] ? ms[5].getAsFloat32Array() : t; for (let i = 0; i < t.length; i++) { d.data[i*4] = Math.min(1, t[i])*255; d.data[i*4+1] = Math.min(1, u[i]+t[i])*255; } x.putImageData(d, 0, 0); top.getContext('2d').drawImage(c, 0, 0, top.width, top.height); }
+    const found = keepPeople(seg, faces, poses, top); top.width = 0;
     { const q = seg.getContext('2d').getImageData(0, 0, seg.width, seg.height).data; let m = 0; for (let i = 1; i < q.length; i += 4) if (q[i] > 128) m++; people = found && m > q.length/4*.004; }
   }
   res.close && res.close();
   const more = analyse(src, faces, seg), feet = poses.flatMap(p => [p[27], p[28]].filter(k => k[2] > .5 && k[1] < 1));
-  more.info.people = people; more.info.focus = faces.length ? [more.info.flash[0], Math.min(.6, more.info.flash[1]+.2)] : [.5, .5]; more.info.ground = feet.length ? Math.min(1, Math.max(...feet.map(k => k[1]))+.02) : 0;
+  more.info.people = people; more.info.weak = people && thin(seg, faces, W, H); more.info.focus = faces.length ? [more.info.flash[0], Math.min(.6, more.info.flash[1]+.2)] : [.5, .5]; more.info.ground = feet.length ? Math.min(1, Math.max(...feet.map(k => k[1]))+.02) : 0;
   return { faces, poses, ...more, ...hairOf(src, hair, more.info, faces) };
 }
 
@@ -66,12 +70,12 @@ async function run(src) {
 async function safeRun(src) {
   used = true; runs++; clearTimeout(idle);
   try { return await run(src); }
-  catch (e) { const old = ready; ready = null; close(old); throw e; }
+  catch (e) { const old = ready; ready = null; ok = false; close(old); throw e; }
   finally { runs--; rest(); }
 }
 
 /* mặt nạ người chỉ giữ phần dính với mặt/thân đã nhận diện, bỏ tượng hay hình người ở nền */
-function keepPeople(seg, faces, poses) {
+function keepPeople(seg, faces, poses, extra) {
   const seeds = [...faces.flatMap(f => [...[1, 10, 152, 50, 280].map(i => f[i]), ...[.6, 1, 1.6, 2.4].map(k => [f[152][0]+(f[152][0]-f[10][0])*k*.5, f[152][1]+(f[152][1]-f[10][1])*k])]), ...poses.flatMap(p => [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28].filter(i => p[i][2] > .5).map(i => p[i]))]; if (!seeds.length) return true;
   const w = seg.width, h = seg.height, x = seg.getContext('2d'), im = x.getImageData(0, 0, w, h), d = im.data, on = new Uint8Array(w*h), st = [];
   const push = (a, b) => { if (a < 0 || b < 0 || a >= w || b >= h) return; const i = b*w+a; if (!on[i] && d[i*4+1] > 140) { on[i] = 1; st.push(i); } };
@@ -84,8 +88,16 @@ function keepPeople(seg, faces, poses) {
   const bones = [], tops = heads.map(q => q[1]+q[2]*1.5);
   for (const p of poses) { const q = i => [p[i][0]*w, p[i][1]*h], sw = Math.hypot(q(11)[0]-q(12)[0], q(11)[1]-q(12)[1]); tops.push(Math.min(q(11)[1], q(12)[1])-sw*.22);
     for (const [i, j] of [[11,12],[11,13],[12,14],[13,15],[14,16],[15,19],[16,20]]) if (p[i][2] > .4 && p[j][2] > .4) bones.push([...q(i), ...q(j), Math.max(sw*.24, 3)]); }
-  const top = Math.min(...tops);
-  if (heads.length) for (let b = 0; b < Math.min(h, top); b++) for (let a = 0; a < w; a++) { const i = (b*w+a)*4+1; if (!d[i]) continue; let k = 0;
+  const top = Math.min(...tops), tie = new Uint8Array(w*h);
+  // tóc, mũ dính liền với đầu (búi cao, tóc phồng) thì không cắt; lan từ vùng quanh mặt, chừa thêm 2 điểm cho mép mềm.
+  // Tóc được đi tới 3 lần nửa mặt. Nhóm "khác" mà vươn quá 2,6 lần hay ra tận mép ảnh thì là đồ vật phía sau, bỏ cả mảng
+  if (extra && heads.length) { const m = extra.getContext('2d').getImageData(0, 0, w, h).data, far = (a, b) => Math.min(...heads.map(([cx, cy, r]) => Math.hypot(a-cx, b-cy)/r));
+    const spread = (ch, lim) => { const T = new Uint8Array(w*h), L = []; let out = false; const add = (a, b, k) => { const i = b*w+a; if (a < 0 || b < 0 || a >= w || b >= h || T[i] || m[i*4+ch] < 90 || d[i*4+1] < 90) return; if (far(a, b) > k) { if (k === lim) out = true; return; } if ((!a || !b || a === w-1) && far(a, b) > 1.75) out = true; T[i] = 1; L.push(i); };
+      for (let b = 0; b < Math.min(h, top); b++) for (let a = 0; a < w; a++) add(a, b, 1.35);
+      while (L.length) { const i = L.pop(), a = i%w, b = i/w|0; add(a+1, b, lim); add(a-1, b, lim); if (b+1 < top) add(a, b+1, lim); add(a, b-1, lim); } return out && ch ? null : T; };
+    for (const T of [spread(0, 3), spread(1, 2.6)]) if (T) for (let i = 0; i < T.length; i++) if (T[i]) tie[i] = 1;
+    for (let n = 0; n < 2; n++) { const o = tie.slice(); for (let i = 0; i < o.length; i++) if (o[i]) { const a = i%w; if (a) tie[i-1] = 1; if (a < w-1) tie[i+1] = 1; if (i >= w) tie[i-w] = 1; if (i+w < o.length) tie[i+w] = 1; } } }
+  if (heads.length) for (let b = 0; b < Math.min(h, top); b++) for (let a = 0; a < w; a++) { const i = (b*w+a)*4+1; if (!d[i] || tie[b*w+a]) continue; let k = 0;
     for (const [cx, cy, r] of heads) k = Math.max(k, 1-(Math.hypot(a-cx, (b-cy)*(b < cy ? .95 : .7))/r-1.4)/.3);
     for (const [x0, y0, x1, y1, r] of bones) { const X = x1-x0, Y = y1-y0, t = Math.max(0, Math.min(1, ((a-x0)*X+(b-y0)*Y)/(X*X+Y*Y || 1))); k = Math.max(k, 2-Math.hypot(a-x0-X*t, b-y0-Y*t)/r); }
     d[i] *= Math.max(0, Math.min(1, k)); }
@@ -97,6 +109,13 @@ function keepPeople(seg, faces, poses) {
   for (const [cx, cy, r] of heads) for (let b = Math.max(0, cy-r|0); b < Math.min(h, cy+r); b++) for (let a = Math.max(0, cx-r|0); a < Math.min(w, cx+r); a++) if (Math.hypot((a-cx)/.62, b-cy) < r*.92) d[(b*w+a)*4+1] = d[(b*w+a)*4+2] = 255;
   x.putImageData(im, 0, 0);
   return true;
+}
+/* bộ tách nền bỏ sót: ngay dưới cằm gần như không có người. Ảnh cắt sát cằm thì không xét */
+function thin(seg, faces, W, H) {
+  const w = seg.width, h = seg.height, d = seg.getContext('2d').getImageData(0, 0, w, h).data;
+  return faces.some(f => { const c = [f[152][0]*W, f[152][1]*H], v = [c[0]-f[10][0]*W, c[1]-f[10][1]*H]; let n = 0, m = 0;
+    for (let j = 0; j < 8; j++) for (let i = -3; i <= 3; i++) { const t = .1+j*.05, s = i*.07, x = (c[0]+v[0]*t-v[1]*s)/W, y = (c[1]+v[1]*t+v[0]*s)/H; if (x < 0 || y < 0 || x >= 1 || y >= 1) continue; n++; if (d[((y*h|0)*w+(x*w|0))*4+1] > 128) m++; }
+    return n > 27 && m < n*.45; });
 }
 /* có đủ tóc để nhuộm không, và tóc sáng tối cỡ nào */
 function hairOf(src, hair, info, faces = []) {
@@ -137,5 +156,5 @@ function analyse(src, faces, seg) {
   if (faces.length) { const m = i => faces.reduce((t, f) => t+avg(f, i), 0)/faces.length, big = Math.max(...faces.map(f => Shape.frame(f, W, H).fw))/W; flash = [m(0), m(1), Math.min(1.6, Math.max(.6, big*4.5))]; }
   return { seg: seg || blank, info: { flash, skinRef: sd || [.85, .68, .58], lipMean: lips.length ? lips[lips.length>>1] : .45, mean, rough: rn ? rough/rn : .03 } };
 }
-window.Detect = { load, free, run: safeRun, analyse, hairOf };
+window.Detect = { get loaded() { return ok; }, get ever() { return ever; }, get pending() { return !!ready && !ok; }, load, free, run: safeRun, analyse, hairOf };
 })();
