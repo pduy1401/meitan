@@ -93,6 +93,13 @@ function drawDate(g, it, k) {
   const all = c => { g.save(); g.fillStyle = c; for (const ch of v) { if (/\d/.test(ch)) for (const s of SEG[ch]) g.fill(P(SEGP[s])); else if (ch === '-') g.fillRect(4, 33, 22, 8); else if (ch === "'") g.fillRect(4, 0, 7, 20); else if (ch === ':') { g.fillRect(4, 20, 8, 8); g.fillRect(4, 46, 8, 8); } else if (ch !== ' ') g.fillRect(3, 66, 8, 8); g.translate(adv(ch), 0); } g.restore(); };
   g.shadowColor = it.c; g.shadowBlur = 16 * k; all(it.c); g.shadowColor = 'transparent'; g.shadowBlur = 0; all(light(it.c)); g.globalAlpha = .55; all(it.c); g.restore();
 }
+/* kiểu chấm nhỏ: mỗi số là lưới 5 x 7 chấm, mỗi hàng một số nhị phân */
+const DOTS = { 0:[14, 17, 19, 21, 25, 17, 14], 1:[4, 12, 4, 4, 4, 4, 14], 2:[14, 17, 1, 2, 4, 8, 31], 3:[31, 2, 4, 2, 1, 17, 14], 4:[2, 6, 10, 18, 31, 2, 2], 5:[31, 16, 30, 1, 1, 17, 14], 6:[6, 8, 16, 30, 17, 17, 14], 7:[31, 1, 2, 4, 8, 8, 8], 8:[14, 17, 17, 14, 17, 17, 14], 9:[14, 17, 17, 15, 1, 2, 12], '/':[0, 1, 2, 4, 8, 16, 0], '-':[0, 0, 0, 31, 0, 0, 0], '.':[0, 0, 0, 0, 0, 4, 4], ':':[0, 4, 4, 0, 4, 4, 0], "'":[4, 4, 8, 0, 0, 0, 0] };
+const dateW = it => it.k === 'ngaycham' ? Math.max(1, [...it.v || ''].length) * 60 : segW(it.v || '');
+function drawDots(g, it, k) {
+  const v = [...it.v || ''], p = new Path2D(), x0 = -dateW(it) / 2 + 10; v.forEach((c, i) => (DOTS[c] || []).forEach((r, y) => { for (let x = 0; x < 5; x++) if (r >> 4 - x & 1) { const X = x0 + i * 60 + x * 10, Y = -30 + y * 10; p.moveTo(X + 4.300, Y); p.arc(X, Y, 4.300, 0, TAU); } }));
+  g.save(); g.shadowColor = it.c; g.shadowBlur = 14 * k; g.fillStyle = it.c; g.fill(p); g.shadowColor = 'transparent'; g.shadowBlur = 0; g.fillStyle = mix(it.c, '#ffe9b0', .35); g.fill(p); g.restore();
+}
 /* [mã, tên, màu sẵn, hàm vẽ, rộng, cao, cỡ sẵn] */
 const PINK = '#ff5c8d', GOLD = '#ffd23f', WHITE = '#ffffff';
 const GROUPS = [
@@ -103,6 +110,11 @@ const GROUPS = [
     ['timve', 'Tim vẽ tay', '#ff3b68', (g, c) => { line(g, 'M2 40C-28 18-52-4-42-26C-32-44-6-36 1-14C6-38 34-46 43-24C51-2 22 22-6 43', c, 5); line(g, 'M10 30C24 18 36 6 40-6', c, 3); }],
     ['timsang', 'Tim toả sáng', '#ff6fa5', (g, c) => { at(g, 0, 0, 1, 0, g => glow(g, 50, c, .8)); at(g, 0, 0, .56, 0, g => { line(g, HEART, c, 12); line(g, HEART, WHITE, 5); }); }],
     ['timbay', 'Chùm tim', PINK, (g, c) => { for (const [x, y, k, r] of [[-26, 26, .3, -.3], [6, 6, .42, .15], [-20, -18, .24, -.1], [28, -28, .32, .3], [34, 24, .18, .2]]) at(g, x, y, k, r, g => fill(g, HEART, k > .3 ? c : light(c))); }],
+  ]],
+  ['Dấu ngày', [
+    ['ngay', 'Ngày kiểu máy phim', '#ff8a2b', drawDate, 0, 0, .13],
+    ['ngaydu', 'Ngày đầy đủ', '#ff8a2b', drawDate, 0, 0, .16],
+    ['ngaycham', 'Ngày chấm nhỏ', '#ff6a1f', drawDots, 0, 0, .15],
   ]],
   ['Sao', [
     ['sao', 'Sao', GOLD, (g, c) => { fill(g, STAR, c); line(g, STAR, c, 7); }],
@@ -153,8 +165,6 @@ const GROUPS = [
     ['gach', 'Gạch chân', GOLD, (g, c) => line(g, 'M-54 2C-20-6 20-8 54-6C20-2-10 2-32 10C-6 6 18 6 36 8', c, 5), 124, 32, .18],
   ]],
   ['Khác', [
-    ['ngay', 'Ngày kiểu máy phim', '#ff8a2b', drawDate, 0, 0, .13],
-    ['ngaydu', 'Ngày đầy đủ', '#ff8a2b', drawDate, 0, 0, .16],
     ['vuong', 'Vương miện', GOLD, (g, c) => { fill(g, 'M-42-22L-22 0L0-34L22 0L42-22L34 28H-34Z', c); g.fillStyle = dark(c); g.beginPath(); rr(g, -34, 20, 68, 8, 3); g.fill(); for (const [x, y] of [[-42, -25], [0, -37], [42, -25]]) dot(g, x, y, 5.500, light(c)); }],
     ['nhac', 'Nốt nhạc', WHITE, (g, c) => { line(g, 'M-18 28V-30L28-40V18', c, 6); line(g, 'M-18-18L28-28', c, 8); for (const [x, y] of [[-28, 30], [18, 20]]) at(g, x, y, 1, -.35, g => { g.fillStyle = c; g.beginPath(); g.ellipse(0, 0, 13, 9, 0, 0, TAU); g.fill(); }); }],
     ['set', 'Tia chớp', GOLD, (g, c) => { const d = 'M10-46L-28 6H-4L-12 46L28-10H4Z'; fill(g, d, c); line(g, d, c, 5); }],
@@ -165,7 +175,7 @@ const STICK = new Map(GROUPS.flatMap(g => g[1]).map(s => [s[0], s])), isDate = i
 /* nửa bề rộng, cao của khung bao, theo cạnh dài của ảnh */
 function half(it) {
   if (it.t === 'text') { const l = layout(it), k = it.s / EM; return [(l.w / 2 + PADX) * k, (l.h / 2 + PADY) * k]; }
-  const s = STICK.get(it.k); if (!s) return [0, 0]; if (isDate(it)) { const w = segW(it.v || ''); return [it.s, it.s * 92 / w]; }
+  const s = STICK.get(it.k); if (!s) return [0, 0]; if (isDate(it)) return [it.s, it.s * 92 / dateW(it)];
   const w = s[4] || 100, h = s[5] || 100, k = it.s / Math.max(w, h); return [w * k, h * k];
 }
 
@@ -237,8 +247,8 @@ function draw(ctx, w, h, items) {
       if (it.t === 'pen') { if (it.p.length) drawPen(ctx, it, w, h, L); } else if (it.t === 'hide') { if (it.p.length) drawHide(ctx, it, w, h, L); }
       else if (it.t === 'frame') { const f = FRAME.get(it.k); if (f) f[3](ctx, w, h, L, it.c, it.w); }
       else {
-        const s = STICK.get(it.k), k = it.t === 'text' ? it.s * L / EM : isDate(it) ? it.s * L * 2 / segW(it.v || '') : s ? it.s * L * 2 / Math.max(s[4] || 100, s[5] || 100) : 0; if (!(k > 0)) continue;
-        ctx.translate(it.x * w, it.y * h); ctx.rotate(it.r || 0); ctx.scale(it.m ? -k : k, k); if (it.t === 'text') drawText(ctx, it, k); else if (isDate(it)) drawDate(ctx, it, k); else s[3](ctx, it.c, k);
+        const s = STICK.get(it.k), k = it.t === 'text' ? it.s * L / EM : isDate(it) ? it.s * L * 2 / dateW(it) : s ? it.s * L * 2 / Math.max(s[4] || 100, s[5] || 100) : 0; if (!(k > 0)) continue;
+        ctx.translate(it.x * w, it.y * h); ctx.rotate(it.r || 0); ctx.scale(it.m ? -k : k, k); if (it.t === 'text') drawText(ctx, it, k); else if (isDate(it)) s[3](ctx, it, k); else s[3](ctx, it.c, k);
       }
     } finally { ctx.restore(); }
   }
@@ -266,10 +276,12 @@ const STYLES = [
 const SL = { s: ['Cỡ chữ', .02, .3], ow: ['Độ dày', 0, 1], hw: ['Độ mạnh', 0, 1], ba: ['Độ đậm', .1, 1], ls: ['Giãn chữ', -.05, .6], pw: ['Cỡ nét', .002, .06], ew: ['Cỡ tẩy', .01, .16], hbw: ['Cỡ bút', .02, .3], hb: ['Cỡ ô', .006, .06], w: ['Độ dày', 0, 1] };
 const rank = it => it.t === 'hide' ? 0 : it.t === 'frame' ? 1 : 2; // che mờ nằm dưới, rồi khung, rồi chữ, nhãn, nét vẽ
 const PREF = { pen: { k: 'but', c: '#ff3b68', pw: .012, ew: .05 }, hide: { k: 'mosaic', hbw: .1, hb: .022, ew: .08 }, prop: 'style', cat: 0, frameC: {} }; // nhớ lựa chọn giữa các lần mở
-const r5 = v => Math.round(v * 1e5) / 1e5, today = k => { const d = new Date(), z = n => String(n).padStart(2, '0'); return k === 'ngay' ? `'${z(d.getFullYear() % 100)} ${z(d.getMonth() + 1)} ${z(d.getDate())}` : `${z(d.getDate())}.${z(d.getMonth() + 1)}.${d.getFullYear()}`; };
+const r5 = v => Math.round(v * 1e5) / 1e5, today = k => { const d = new Date(), z = n => String(n).padStart(2, '0'); return k === 'ngay' ? `'${z(d.getFullYear() % 100)} ${z(d.getMonth() + 1)} ${z(d.getDate())}` : k === 'ngaycham' ? `${z(d.getDate())}/${z(d.getMonth() + 1)}/${z(d.getFullYear() % 100)}` : `${z(d.getDate())}.${z(d.getMonth() + 1)}.${d.getFullYear()}`; };
 
-let isOpen = false;
-function open({ view, items: given, tool } = {}) {
+/* ngày chỉ nhận số và vài dấu; phông của ngaycham mới có dấu / */
+const dateText = (v, k) => v.replace(/[^\d .:'\-/]/g, '').replace(/\//g, k === 'ngaycham' ? '/' : '.').trim().slice(0, 20);
+let isOpen = false, live = null; // live: trạng thái màn đang mở, cho bản đang làm dở
+function open({ view, items: given, tool, changed } = {}) {
   if (isOpen || !view || !view.width || !view.height) return Promise.resolve(null);
   isOpen = true;
   return new Promise(resolve => {
@@ -333,8 +345,8 @@ function open({ view, items: given, tool } = {}) {
 
   /* ---------- Thay đổi, hoàn tác ---------- */
   const change = (id, o) => { items = items.map(i => i.id === id ? { ...i, ...o } : i); render(); };
-  function commit() { active = 0; snap = [0, 0]; if (items !== hist[hpos]) { hist = hist.slice(0, hpos + 1); hist.push(items); if (hist.length > 80) hist.splice(1, 1); hpos = hist.length - 1; } leave = 0; ui(); render(); }
-  function step(d) { if (hpos + d < 0 || hpos + d >= hist.length) return; if (items !== hist[hpos]) commit(); hpos += d; items = hist[hpos]; if (sel && !cur()) sel = 0; leave = 0; ui(); render(); }
+  function commit() { active = 0; snap = [0, 0]; if (items !== hist[hpos]) { hist = hist.slice(0, hpos + 1); hist.push(items); if (hist.length > 80) hist.splice(1, 1); hpos = hist.length - 1; if (changed) changed(); } leave = 0; ui(); render(); }
+  function step(d) { if (hpos + d < 0 || hpos + d >= hist.length) return; if (items !== hist[hpos]) commit(); hpos += d; items = hist[hpos]; if (sel && !cur()) sel = 0; leave = 0; if (changed) changed(); ui(); render(); }
   /* thêm vào đúng tầng */
   const insert = it => { let n = items.length; while (n && rank(items[n - 1]) > rank(it)) n--; items = [...items.slice(0, n), it, ...items.slice(n)]; return it; };
   function select(id) { sel = id; const it = cur(); if (it && it.t !== tab) tab = it.t; ui(); render(); }
@@ -346,8 +358,16 @@ function open({ view, items: given, tool } = {}) {
   const limit = (it, s) => clamp(s, it.t === 'text' ? .012 : .02, it.t === 'text' ? 1 : 1.200);
   function addSticker(k) {
     const s = STICK.get(k), at = visible(), n = items.filter(i => i.t === 'sticker').length % 5, m = [0, 1, -1, 2, -2][n], v = isDate({ t: 'sticker', k }) ? { v: today(k) } : {};
-    let o = { x: clamp(at[0] + m * .05, 0, 1), y: clamp(at[1] + Math.abs(m) * .03, 0, 1) }; if (v.v) o = { x: 1 - ((s[6] + .03) / ax), y: 1 - .05 / ay }; if (o.x < .5 && v.v) o.x = .5;
+    let o = { x: clamp(at[0] + m * .05, 0, 1), y: clamp(at[1] + Math.abs(m) * .03, 0, 1) }; if (v.v) o = corner(s);
+    const dates = v.v ? items.filter(isDate) : [], old = v.v && (cur() && isDate(cur()) ? cur() : dates.length === 1 && dates[0]);
+    if (old) return redate(old, s, o, v.v);
     const it = insert({ t: 'sticker', id: uid++, k, ...o, s: Math.min(s[6] || .11, ax * .48, ay * .8), r: 0, c: s[2], ...v }); sel = it.id; commit();
+  }
+  const corner = s => ({ x: Math.max(.5, 1 - (s[6] + .03) / ax), y: 1 - .05 / ay }), dateS = s => Math.min(s[6] || .11, ax * .48, ay * .8);
+  /* đang có ngày rồi thì chạm kiểu khác là đổi kiểu, giữ chỗ, cỡ, màu và chữ đã sửa; muốn thêm ngày thứ hai thì bấm Nhân đôi */
+  function redate(it, s, o, now) {
+    const p = STICK.get(it.k), q = corner(p), home = Math.abs(it.x - q.x) < .001 && Math.abs(it.y - q.y) < .001; sel = it.id; if (it.k === s[0]) { ui(); render(); return; }
+    change(it.id, { k: s[0], c: it.c === p[2] ? s[2] : it.c, s: r5(limit(it, it.s * dateS(s) / dateS(p))), v: it.v === today(it.k) ? now : dateText(it.v, s[0]), ...(home ? o : {}) }); commit();
   }
   const visible = () => ph([sw / 2, sh / 2]).map(v => clamp(v, .05, .95)); // giữa phần ảnh đang thấy
   function setFrame(k) { const f = frameIt(), F = FRAME.get(k); if (!F) { if (f) { items = items.filter(i => i !== f); commit(); } return; } const o = { k, c: PREF.frameC[k] || F[2] }; if (f) change(f.id, o); else insert({ t: 'frame', id: uid++, w: .35, ...o }); commit(); }
@@ -371,7 +391,7 @@ function open({ view, items: given, tool } = {}) {
         : p === 'a' ? [['l', 'Căn trái'], ['c', 'Căn giữa'], ['r', 'Căn phải']].map(([v, t]) => `<button type="button" class="opt" data-a="set" data-f="a" data-v="${v}" aria-pressed="false">${svg(I[v])}${t}</button>`).join('')
         : p === 'h' ? btn('shade', '', 'Không', 'pill') + btn('shade', '0', 'Bóng đổ', 'pill') + btn('shade', '1', 'Toả sáng', 'pill') + '<span class="sep"></span>' + swatches('h') : swatches(p, p !== 'c'),
         slider({ o: 'ow', h: 'hw', b: 'ba', a: 'ls' }[p] || 's')]; }
-    } else if (tab === 'sticker') h = [GROUPS.map((g, i) => btn('cat', i, g[0])).join(''), GROUPS[PREF.cat][1].map(s => tile('st', s[0], s[1])).join(''), have ? swatches('c') : hint('Chạm nhãn để thêm, hai ngón để phóng và xoay')];
+    } else if (tab === 'sticker') h = [GROUPS.map((g, i) => btn('cat', i, g[0])).join(''), GROUPS[PREF.cat][1].map(s => tile('st', s[0], s[1])).join(''), have ? swatches('c') : hint(GROUPS[PREF.cat][0] === 'Dấu ngày' ? 'Thêm ngày hôm nay, chạm vào ngày để sửa' : 'Chạm nhãn để thêm, hai ngón để phóng và xoay')];
     else if (tab === 'pen') h = [[['but', 'Bút'], ['marker', 'Dạ quang'], ['dash', 'Nét đứt'], ['neon', 'Neon'], ['tay', 'Tẩy']].map(([v, t]) => btn('set" data-f="k', v, t, 'opt', I[v])).join(''), er ? hint('Tô lên nét vẽ để tẩy') : swatches('c'), slider(er ? 'ew' : 'pw')];
     else if (tab === 'hide') h = [[['mosaic', 'Ô vuông'], ['blur', 'Làm mờ'], ['tay', 'Tẩy']].map(([v, t]) => btn('set" data-f="k', v, t, 'opt', I[v])).join(''), slider(er ? 'ew' : 'hbw'), er ? hint('Tô lên vùng che để hiện lại ảnh') : slider('hb').replace('Cỡ ô', hid.k === 'blur' ? 'Độ mờ' : 'Cỡ ô')];
     else h = [frameIt() ? swatches('c') : hint('Chọn một khung bên dưới'), tile('frame', '', 'Không khung') + FRAMES.map(f => tile('frame', f[0], f[1])).join(''), frameIt() ? slider('w') : ''];
@@ -409,16 +429,24 @@ function open({ view, items: given, tool } = {}) {
     Object.assign(area.style, { fontFamily: F.fam, fontWeight: F.w, fontStyle: F.it ? 'italic' : 'normal', color: it.c, caretColor: it.c, textAlign: { l: 'left', r: 'right' }[it.a] || 'center', background: it.b || (lum(it.c) < .35 ? '#ffffffe0' : '#0008') });
     for (const e of [$('.ly-main'), $('.ly-panel')]) e.inert = true; area.focus({ preventScroll: true }); if (!date || fresh) area.setSelectionRange(area.value.length, area.value.length); seat(); render();
   }
+  const typed = () => area.value.normalize('NFC').replace(/[‘’]/g, "'").replace(/\r/g, '').replace(/^\n+|\s+$/g, '');
+  /* chữ dài tự xuống hàng, dài quá thì thu nhỏ cho vừa ảnh */
+  function filled(it, v) { const n = { ...it, v }; if (!isDate(it) && v !== it.v) for (;;) { n.v = wrap({ ...n, v }, Math.max(EM, ax * .92 / n.s * EM - 2 * PADX)); if (n.s < .02 || half(n)[1] * 2 < ay * .9) break; n.s = r5(n.s * .88); } return n; }
   function written() {
-    if (!editing) return; const { it, fresh } = editing, date = isDate(it); let v = area.value.normalize('NFC').replace(/[‘’]/g, "'").replace(/\r/g, '').replace(/^\n+|\s+$/g, ''); if (date) v = v.replace(/[^\d .:'\-/]/g, '').replace(/\//g, '.').trim().slice(0, 20);
+    if (!editing) return; const { it, fresh } = editing, date = isDate(it); let v = typed(); if (date && v.trim()) { const d = dateText(v, it.k); if (d !== v.replace(/\//g, it.k === 'ngaycham' ? '/' : '.').trim().slice(0, 20)) toast('Dấu ngày chỉ nhận số và dấu . / - :'); v = /\d/.test(d) ? d : it.v; }
     editing = null; area.blur(); edit.hidden = true; for (const e of [$('.ly-main'), $('.ly-panel')]) e.inert = false; if (scrollX || scrollY) scrollTo(0, 0);
     if (!v.trim()) { if (!fresh) remove(it.id); else { ui(); render(); } }
     else {
-      const n = { ...it, v }; if (!date && v !== it.v) for (;;) { n.v = wrap({ ...n, v }, Math.max(EM, ax * .92 / n.s * EM - 2 * PADX)); if (n.s < .02 || half(n)[1] * 2 < ay * .9) break; n.s = r5(n.s * .88); } // dòng dài tự xuống hàng, chữ dài quá thì thu nhỏ cho vừa ảnh
+      const n = filled(it, v);
       if (fresh) { const m = Math.min(.5, half(n)[1] / ay + .01); n.y = r5(clamp(n.y, m, 1 - m)); insert(n); sel = n.id; tab = 'text'; } else if (n.v !== it.v) items = items.map(i => i.id === it.id ? n : i); commit();
     }
     stage.focus({ preventScroll: true });
   }
+  /* các lớp như thể vừa bấm Áp dụng, kể cả chữ đang gõ; null là chưa đổi gì */
+  live = () => {
+    let L = items, at = items; if (editing && !isDate(editing.it) && typed().trim() && typed() !== editing.it.v) { const n = filled(editing.it, typed()); L = editing.fresh ? [...L, n] : L.map(i => i.id === n.id ? n : i); at = {}; }
+    return L === hist[0] ? null : { at, items: L.map(({ id, ...i }) => i) };
+  };
   const addText = (style, v = '') => { const [x, y] = visible(); write({ t: 'text', id: uid++, v, x, y: V.k > 1 ? y : .72, s: Math.min(.075, ax * .13), r: 0, a: 'c', ...PLAIN, ...(style || STYLES[0][1]) }, true); };
   on(area, 'input', seat); if (vv) { on(vv, 'resize', seat); on(vv, 'scroll', seat); }
 
@@ -504,7 +532,7 @@ function open({ view, items: given, tool } = {}) {
   /* ---------- Nút, thanh kéo ---------- */
   function close(result) {
     off.abort(); ro.disconnect(); cancelAnimationFrame(raf); [toastT, wheelT, ringT, pickT].forEach(clearTimeout); for (const c of [base, pre, comp, canvas, veil, film]) if (c) c.width = c.height = 0;
-    root.remove(); peers.forEach(e => { e.inert = false; }); isOpen = false; if (back && back.focus && document.contains(back)) back.focus({ preventScroll: true }); resolve(result);
+    root.remove(); peers.forEach(e => { e.inert = false; }); isOpen = false; live = null; if (back && back.focus && document.contains(back)) back.focus({ preventScroll: true }); resolve(result);
   }
   /* bỏ khi đã có thay đổi: phải bấm hai lần, kẻo lỡ tay mất hết */
   function cancel() { if (editing) return written(); if (items === hist[0] || performance.now() - leave < 3500 && leave) return close(null); leave = performance.now(); toast('Bấm lần nữa để bỏ các trang trí vừa làm'); }
@@ -575,5 +603,5 @@ function map(items, from, to, pt, k, M = { a: 1, b: 0, c: 0, d: 1 }) {
     return out(x, y, x, y, Math.hypot(...half(n))) ? [] : [n];
   });
 }
-window.Layers = { open, draw, map };
+window.Layers = { open, draw, map, current: () => live && live() };
 })();

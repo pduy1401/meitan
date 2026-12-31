@@ -1,0 +1,56 @@
+/* Bản đang làm dở: giữ trong IndexedDB của máy, để mở lại khi trang bị điện thoại đóng giữa chừng. Không gửi đi đâu.
+   Mỗi thẻ đang mở giữ bản của riêng nó. 'm:<id>' là trạng thái chỉnh (nhỏ, ghi lại mỗi lần), 'b:<box>/<khoá>' là ảnh (lớn, chỉ ghi khi chưa có);
+   box không đổi khi bản được chuyển sang thẻ khác nên không phải chép lại ảnh. Mỗi lần ghi nằm trọn trong một giao dịch: hỏng giữa chừng thì bản cũ còn nguyên.
+   Thẻ nào đang dùng bản nào thì giữ khoá Web Locks của bản đó; máy không có Web Locks thì coi như không ai dùng, app.js tự ghi lại khi thấy mất.
+   Mọi lỗi (hết chỗ, máy chặn lưu) để nơi gọi xử lý. */
+(function () {
+'use strict';
+const NAME = 'meitan-draft', ST = 'draft', V = 2, SPARE = 30e6, LOCK = 'meitan-draft-', MAX = 3;
+const mk = id => 'm:'+id, bk = (box, k) => `b:${box}/${k}`, metas = () => IDBKeyRange.bound('m:', 'm:\uffff');
+/* mở kho một lần rồi giữ: lúc rời trang chỉ còn kịp gửi đi một giao dịch, không kịp mở kho */
+let D = null, opening = null;
+const db = () => D ? Promise.resolve(D) : opening || (opening = new Promise((ok, no) => { const r = indexedDB.open(NAME, 1); r.onupgradeneeded = () => r.result.createObjectStore(ST);
+  r.onsuccess = () => { const d = D = r.result; d.onversionchange = () => { d.close(); if (D === d) D = null; }; d.onclose = () => { if (D === d) D = null; }; ok(d); }; r.onerror = r.onblocked = () => no(r.error || new Error('idb')); }).finally(() => { opening = null; }));
+/* fn nhận kho và hàm trả kết quả; chỉ xong khi giao dịch đã ghi hẳn. now: gửi ghi ngay, không chờ */
+const run = (d, mode, fn, now) => new Promise((ok, no) => { let out; const t = d.transaction(ST, mode); t.oncomplete = () => ok(out); t.onerror = t.onabort = () => no(t.error || new Error('idb')); fn(t.objectStore(ST), v => { out = v; }); if (now && t.commit) t.commit(); });
+async function tx(mode, fn) { const d = await db(); try { return await run(d, mode, fn); } catch (e) { if (e.name !== 'InvalidStateError' && e.name !== 'UnknownError') throw e; if (D === d) D = null; try { d.close(); } catch {} return run(await db(), mode, fn); } } // iPhone hay ngắt kho khi trang nằm nền: mở lại một lần
+
+/* ---------- thẻ nào đang dùng bản nào ---------- */
+const held = new Map();
+const hold = id => new Promise(ok => { if (!navigator.locks || held.has(id)) return ok(); let end; const p = new Promise(r => { end = r; }); held.set(id, end); try { navigator.locks.request(LOCK+id, () => { ok(); return p; }).catch(() => ok()); } catch { ok(); } });
+const free = id => { const end = held.get(id); held.delete(id); if (end) end(); };
+async function inUse() { try { return new Set((await navigator.locks.query()).held.map(l => l.name).filter(n => n.startsWith(LOCK)).map(n => n.slice(LOCK.length))); } catch { return new Set(held.keys()); } }
+
+const good = m => m && m.v === V && m.id && m.box && typeof m.s === 'string' ? m : null;
+/* bản mới nhất không thẻ nào đang dùng; others: còn bản khác đang nằm ở thẻ đang mở. Bản bỏ không quá nhiều thì xoá bớt bản cũ */
+async function list() {
+  const all = (await tx('readonly', (s, out) => { const r = s.getAll(metas()); r.onsuccess = () => out(r.result); })).filter(good).sort((a, b) => b.at-a.at), used = await inUse(), idle = all.filter(m => !used.has(m.id));
+  for (const m of idle.slice(MAX)) clear(m.id).catch(() => {}); return { m:idle[0] || null, others:all.length > idle.length };
+}
+const has = id => tx('readonly', (s, out) => { const r = s.get(mk(id)); r.onsuccess = () => out(!!good(r.result)); });
+/* lấy bản dở về cho thẻ này: đổi sang mã mới trong cùng giao dịch nên hai thẻ bấm cùng lúc thì chỉ một thẻ được. Thiếu ảnh thì xoá luôn vì không mở được nữa */
+const take = (id, to) => tx('readwrite', (s, out) => { const r = s.get(mk(id)); r.onsuccess = () => { const m = good(r.result); if (!m) return; const o = {}; let n = m.keys.length;
+  for (const k of m.keys) { const q = s.get(bk(m.box, k)); q.onsuccess = () => { if (q.result) o[k] = q.result; if (--n) return; s.delete(mk(id)); if (m.keys.every(k => o[k])) { const w = { ...m, id:to }; s.put(w, mk(to)); known.set(to, { box:m.box, keys:m.keys }); out({ m:w, blobs:o }); } else wipe(s, m); }; } }; });
+const wipe = (s, m) => { for (const k of m.keys) s.delete(bk(m.box, k)); };
+
+/* ---------- ghi ---------- */
+/* known: ảnh nào của bản nào đã nằm trong kho. parts: [[khoá, Blob]]; ảnh đã ghi thì không ghi lại, ảnh không còn dùng thì xoá */
+const known = new Map(); let tight = false;
+const size = (parts, have) => parts.reduce((a, [k, b]) => a+(have.includes(k) ? 0 : b.size), 0);
+function save(s, m, parts, r) { const box = r ? r.box : m.id, had = r ? r.keys : [], keys = parts.map(p => p[0]); for (const [k, b] of parts) if (!had.includes(k)) s.put(b, bk(box, k)); for (const k of had) if (!keys.includes(k)) s.delete(bk(box, k)); s.put({ ...m, v:V, box, keys }, mk(m.id)); return { box, keys }; }
+/* stale: đã có lần ghi mới hơn thì bỏ lần này */
+async function write(m, parts, stale) {
+  const r0 = known.get(m.id), need = size(parts, r0 ? r0.keys : []);
+  if (need && navigator.storage && navigator.storage.estimate) { const e = await navigator.storage.estimate().catch(() => null); tight = !!(e && e.quota && e.quota-e.usage < need+SPARE); if (tight) throw new Error('full'); }
+  const k = await tx('readwrite', (s, out) => { const r = s.get(mk(m.id)); r.onsuccess = () => { if (!stale || !stale()) out(save(s, m, parts, good(r.result))); }; }); if (k) known.set(m.id, k); return !!k;
+}
+/* ghi lúc rời trang: gửi trọn trong một lượt, không đọc trước. null: chưa ghi kiểu này được */
+function writeNow(m, parts) {
+  const r = known.get(m.id); if (!D || (tight && size(parts, r ? r.keys : []))) return null; let k;
+  try { const p = run(D, 'readwrite', s => { k = save(s, m, parts, r); }, true); known.set(m.id, k); return p.catch(e => { known.delete(m.id); throw e; }); } catch { return null; }
+}
+/* có id thì chỉ xoá đúng bản đó */
+const forget = id => { if (id) known.delete(id); else known.clear(); };
+const clear = id => { forget(id); return tx('readwrite', s => { if (!id) { s.clear(); return; } const r = s.get(mk(id)); r.onsuccess = () => { if (!r.result) return; wipe(s, r.result); s.delete(mk(id)); }; }).then(() => forget(id)); };
+window.Draft = { list, has, take, write, writeNow, clear, forget, hold, free };
+})();

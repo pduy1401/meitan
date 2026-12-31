@@ -1,7 +1,7 @@
 (function () {
 'use strict';
 /* mạng chập chờn lúc cập nhật có thể trộn tệp cũ với tệp mới: tải lại cho khớp */
-if (!document.getElementById('deco') || !Shape.CONTOUR || !Shape.BOX || !Engine.GRAD || !Engine.HSL || !Shape.facing || !Engine.prototype.warm) { let n = 2; try { n = +sessionStorage.mix || 0; sessionStorage.mix = n+1; } catch {} if (n < 2) setTimeout(() => Promise.allSettled([...document.scripts].map(x => x.src && fetch(x.src, { cache:'reload' }))).then(() => location.reload()), 1500); return; }
+if (!document.getElementById('deco') || !Shape.CONTOUR || !Shape.BOX || !Engine.GRAD || !Engine.HSL || !Shape.facing || !Engine.prototype.warm || !window.Draft || !window.Batch || (window.Layers && !Layers.current)) { let n = 2; try { n = +sessionStorage.mix || 0; sessionStorage.mix = n+1; } catch {} if (n < 2) setTimeout(() => Promise.allSettled([...document.scripts].map(x => x.src && fetch(x.src, { cache:'reload' }))).then(() => location.reload()), 1500); return; }
 try { sessionStorage.removeItem('mix'); } catch {}
 const $ = s => document.querySelector(s), el = (t, c, txt) => { const e = document.createElement(t); if (c) e.className = c; if (txt != null) e.textContent = txt; return e; };
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -227,6 +227,8 @@ function defaultZones() {
 /* mặt làm mẫu cho thanh kéo khi chọn mọi mặt: mặt đầu tiên chưa bị xoá */
 const pick0 = () => facePick >= 0 ? facePick : Math.max(0, det.gone ? det.gone.indexOf(false) : 0);
 const getV = d => { if (d.scope !== 'f') return S.g[d.k] ?? GDEF[d.k] ?? 0; const f = S.faces[pick0()]; return (f && f[d.k]) ?? DEFAULTS[d.k] ?? 0; };
+/* đang chỉnh mọi mặt mà mỗi mặt một mức: số của một mặt không nói thay cho cả nhóm */
+const mixed = (d, k = d.k) => { if (d.scope !== 'f' || d.free || (facePick >= 0 && !d.all)) return false; const V = S.faces.filter((_, i) => !det.gone[i]).map(f => f[k] ?? DEFAULTS[k] ?? 0); return V.some(v => Math.abs(v-V[0]) > .004); };
 /* kéo thanh phụ khi chưa chọn kiểu: tự bật kiểu đầu tiên để thanh có tác dụng */
 const HAIR0 = () => { if (!S.g.hairColor) S.g.hairColor = HAIR[0][1]; if (!(S.g.hair > 0)) S.g.hair = .8; };
 const NEEDS = { scAmt:'scKind', scRange:'scKind', scFace:'scKind', bgSize:'bgRegion' };
@@ -287,8 +289,8 @@ function deco() {
 async function layersOpen(tool) {
   if (!src || busy || opening || working || modal()) return; if (!window.Layers) { toast('Chưa tải được phần trang trí. Hãy tải lại trang.'); return; }
   if (pend || live) commit(); setBefore(false); paint(); const id = shown; let r; modals++;
-  try { r = await Layers.open({ view:cv, items:layersNow(), tool }); } catch (e) { console.error(e); toast('Chưa mở được phần trang trí. Hãy thử lại.'); } finally { modals--; }
-  if (id !== shown || !r) return; S.layers = r; if (r.length) S.layZ = knots(); else delete S.layZ; commit(); draw();
+  try { r = await Layers.open({ view:cv, items:layersNow(), tool, changed:() => keepSoon() }); } catch (e) { console.error(e); toast('Chưa mở được phần trang trí. Hãy thử lại.'); } finally { modals--; }
+  if (id === shown && !r) keepSoon(); if (id !== shown || !r) return; S.layers = r; if (r.length) S.layZ = knots(); else delete S.layZ; commit(); draw();
 }
 
 /* ---------- khung nhìn ---------- */
@@ -312,7 +314,7 @@ function layout() {
   cv.style.width = w+'px'; cv.style.height = h+'px';
   cv.style.transform = `translate(${(W-w)/2+view.x}px,${(H-h)/2+view.y}px)`;
   for (const c of [mk, dc, sp]) { c.style.width = cv.style.width; c.style.height = cv.style.height; c.style.transform = cv.style.transform; }
-  $('#zoomv').textContent = Math.round(view.k*100)+'%'; splitPlace((W-w)/2+view.x, w, W); srcMark((W-w)/2+view.x, (H-h)/2+view.y, w, h);
+  $('#zoomv').textContent = Math.round(view.k*100)+'%'; splitPlace((W-w)/2+view.x, w, W); srcMark((W-w)/2+view.x, (H-h)/2+view.y, w, h); ringMark((W-w)/2+view.x, (H-h)/2+view.y, w, h);
   const z = $('#zones'); z.hidden = !(showZone && tab === 'body' && subName() === 'Chiều cao' && !before);
   if (!z.hidden) { const { ys, yo } = Shape.stretch(S.g, S.zones, src.height), map = y => { y *= src.height; for (let i = 0; i < 5; i++) if (y <= ys[i+1]+.01 && ys[i+1] > ys[i]) return (yo[i]+(y-ys[i])/(ys[i+1]-ys[i])*(yo[i+1]-yo[i])); return yo[5]; };
     [...z.children].forEach((c, i) => { c.style.top = (H-h)/2+view.y+map(S.zones.leg[i])/yo[5]*h+'px'; c.setAttribute('aria-valuenow', Math.round(S.zones.leg[i]*100)); }); }
@@ -325,12 +327,13 @@ $('#zin').onclick = () => { const r = stage.getBoundingClientRect(); zoomAt(1.4,
 $('#zout').onclick = () => { const r = stage.getBoundingClientRect(); zoomAt(1/1.4, r.left+r.width/2, r.top+viewH()/2); };
 $('#zoomv').onclick = () => { view.k = 1; view.x = view.y = 0; layout(); };
 
-const pts = new Map(); let stroke = null, pinch = 0;
+const pts = new Map(); let stroke = null, pinch = 0, tapAt = null;
 const local = e => { const r = cv.getBoundingClientRect(); return [(e.clientX-r.left)/r.width, (e.clientY-r.top)/r.height]; };
 stage.addEventListener('pointerdown', e => {
   if (!src || e.target.closest('button,.zone,#empty')) return;
   if (split.id != null) { pts.set(split.id, split.at); split.id = null; } // đang giữ nút so sánh mà thêm ngón nữa thì thành chụm
   stage.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]);
+  tapAt = pts.size === 1 && e.button === 0 && !before && !busy && !opening && !working ? { x:e.clientX, y:e.clientY, t:e.timeStamp } : null;
   if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = Math.hypot(a[0]-b[0], a[1]-b[1]); dropStroke(); }
   else if (pts.size > 2 || e.button !== 0 || before || busy || opening || working) return;
   else if (rub() === 'clone') cloneDown(local(e));
@@ -353,7 +356,9 @@ stage.addEventListener('pointermove', e => {
 });
 /* bỏ nét đang quét dở, ảnh về đúng bước vừa rồi */
 function dropStroke() { const k = stroke; stroke = null; if (!k) return; if (k.mask) { freeStroke(k); layout(); } else if (k.did) { restore(history[hpos]); draw(); } }
-const endPtr = e => { pts.delete(e.pointerId); if (!stroke || pts.size) return; if (e.type === 'pointercancel') return dropStroke();
+const endPtr = e => { const p = tapAt; tapAt = null; pts.delete(e.pointerId);
+  if (p && !stroke && !pts.size && e.type === 'pointerup' && e.timeStamp-p.t < 400 && Math.hypot(e.clientX-p.x, e.clientY-p.y) < 10 && !busy && !working && !before) return tapFace(local(e));
+  if (!stroke || pts.size) return; if (e.type === 'pointercancel') return dropStroke();
   const k = stroke; stroke = null; if (k.pick) { clone.q = k.pick; clone.pick = false; panel(); layout(); } else if (k.clone) endClone(k); else if (k.spot) runSpot(k); else if (k.mask) runErase(k.mask); else if (k.did) { commit(); if (tab === 'brush' || tab === 'bg') panel(); } };
 stage.addEventListener('pointerup', endPtr); stage.addEventListener('pointercancel', endPtr);
 stage.addEventListener('pointerleave', () => $('#cursor').hidden = true);
@@ -439,6 +444,21 @@ async function autoSpots() {
 /* ---------- khắc phục: chép từ chỗ khác ----------
    clone.q: chỗ lấy mẫu trên ảnh đang xem. Mỗi nét bắt đầu lại từ chỗ đó và đi song song với tay */
 const clone = { q:null, pick:false, soft:.6 };
+/* vòng mảnh báo mặt vừa chọn: chỉ là khung vẽ đè trên màn hình, không nằm trong ảnh */
+const ringEl = el('div'); ringEl.id = 'ring'; ringEl.hidden = true; $('#stage').append(ringEl); let ringT = 0, ringI = -1;
+function faceBox(i) { const L = det.faces[i].slice(0, 468), X = L.map(p => p[0]), Y = L.map(p => p[1]), x = Math.min(...X), y = Math.min(...Y); return [x, y, Math.max(...X)-x, Math.max(...Y)-y]; }
+function ringMark(X, Y, w, h) {
+  if (ringEl.hidden) return; if (!src || !det.faces[ringI]) { ringEl.hidden = true; return; }
+  const [x, y, a, b] = faceBox(ringI), { ys, yo } = Shape.stretch(S.g, S.zones, src.height), at = v => { v *= src.height; for (let j = 0; j < 5; j++) if (v <= ys[j+1] && ys[j+1] > ys[j]) return (yo[j]+(v-ys[j])/(ys[j+1]-ys[j])*(yo[j+1]-yo[j]))/yo[5]; return 1; }, t = at(y-b*.14), e = at(y+b*1.05);
+  Object.assign(ringEl.style, { left:X+(x-a*.08)*w+'px', top:Y+t*h+'px', width:a*1.16*w+'px', height:(e-t)*h+'px' });
+}
+function ringOn(i) { clearTimeout(ringT); ringI = i; ringEl.hidden = i < 0; if (i < 0) return; ringEl.dataset.n = i+1; layout(); ringT = setTimeout(() => { ringEl.hidden = true; }, 1100); }
+/* chạm nhanh lên một khuôn mặt cũng như bấm nút Mặt của người đó */
+function tapFace(q) {
+  const [x, y] = srcPoint(q, warpOf(S, src.width, src.height)); let best = null, near = 1;
+  for (const b of $('#panel').querySelectorAll('.opt[data-face]')) { const i = +b.dataset.face; if (i < 0) continue; const [X, Y, w, h] = faceBox(i), r = Math.hypot((x/src.width-X-w/2)/(w*.6), (y/src.height-Y-h*.46)/(h*.64)); if (r < near) { near = r; best = b; } }
+  if (best) best.click();
+}
 const srcEl = el('div'); srcEl.id = 'srcmark'; srcEl.hidden = true; $('#stage').append(srcEl);
 function srcMark(X, Y, w, h) {
   const on = !srcEl.hidden || clone.q; if (!on) return; const q = clone.q; srcEl.hidden = !q || !src || before || rub() !== 'clone'; if (srcEl.hidden) return;
@@ -513,7 +533,7 @@ function commit() {
   if (h && h.s === s && h.field === field && h.patches === patches && h.base === base) { syncBar(); return; }
   const gone = history.splice(hpos+1); if (gone.includes(entry0)) entry0 = entry; history.push({ s, field, patches, base });
   while (history.length > STEPS || (history.length > 2 && weight() > BUDGET)) gone.push(history.shift());
-  hpos = history.length-1; purge(gone); hideShare(); syncBar();
+  hpos = history.length-1; purge(gone); hideShare(); syncBar(); keepSoon();
 }
 const weight = () => { const L = new Set(); for (const H of history) { L.add(H.base.full0); H.patches.forEach(p => L.add(p.c)); const q = photos.get(photoOf(H.s)); if (q) L.add(q); } let n = 0; for (const c of L) n += c.width*c.height; return n; };
 /* ảnh nền riêng: trạng thái chỉ ghi số, ảnh nằm ở đây; bước nào còn nhắc tới số đó thì còn giữ */
@@ -533,7 +553,7 @@ function go(d) {
   // đang kéo dở thì lần hoàn tác đầu chỉ bỏ phần đang kéo
   if (live) { if (d < 0) { restore(history[hpos]); panel(); draw(); syncBar(); } return; }
   const n = hpos+d; if (n < 0 || n >= history.length) return;
-  setBefore(false); hpos = n; if (entry) entry = history.indexOf(entry0) > n ? history[n] : entry0; hideShare(); restore(history[n]); panel(); draw(); syncBar();
+  setBefore(false); hpos = n; if (entry) entry = history.indexOf(entry0) > n ? history[n] : entry0; hideShare(); restore(history[n]); panel(); draw(); syncBar(); keepSoon();
 }
 function syncBar() { const on = !!src && !busy && !opening && !working; $('#undo').disabled = !on || hpos <= 0; $('#redo').disabled = !on || hpos >= history.length-1; for (const i of ['#eye','#save','#reset']) $(i).disabled = !on || (saving && i === '#save'); cmp.disabled = !on; }
 
@@ -576,14 +596,15 @@ const btn = (cls, label, icon) => { const b = el('button', cls); b.type = 'butto
 function slider(d, get, set, onEnd) {
   const row = el('div', 'row'), two = !!d.lo, num = el('output'), inp = el('input'); let drag = false, keying = false; if (d.nm) row.append(el('span', 'nm', d.label));
   inp.type = 'range'; inp.setAttribute('aria-label', d.label); inp.min = d.min ?? (two ? -100 : 0); inp.max = 100; inp.step = 1; row.classList.toggle('two', two);
-  const show = () => { const v = +inp.value, a = +inp.min, p = (v-a)/(100-a)*100, z = two ? 50 : 0; num.textContent = v > 0 && two ? '+'+v : v; inp.style.setProperty('--a', Math.min(p, z)+'%'); inp.style.setProperty('--b', Math.max(p, z)+'%'); };
+  let mix = !!d.mix; // mỗi mặt một mức, tới khi kéo thanh này
+  const show = () => { const v = +inp.value, a = +inp.min, p = (v-a)/(100-a)*100, z = two ? 50 : 0; num.textContent = mix ? 'khác nhau' : v > 0 && two ? '+'+v : v; num.classList.toggle('mix', mix); if (mix) inp.setAttribute('aria-valuetext', 'mỗi mặt một mức'); else inp.removeAttribute('aria-valuetext'); inp.style.setProperty('--a', Math.min(p, z)+'%'); inp.style.setProperty('--b', Math.max(p, z)+'%'); };
   inp.value = Math.round(get()*100); show();
   // giữ phím mũi tên chỉ tính là một bước, ghi lại khi nhả phím
   let bare = false; // trước khi kéo thanh này chưa có gì: kéo rồi về 0 thì bỏ hẳn, không thành một bước hoàn tác rỗng
   const end = () => { if (bare && +inp.value === 0 && S.g[d.k] === 0) delete S.g[d.k]; bare = false; if (!d.free) commit(); onEnd && onEnd(); };
   inp.onpointerdown = () => { drag = true; keying = false; bare = d.scope === 'g' && !(d.k in S.g) && !GDEF[d.k] && !DEFAULTS[d.k]; }; inp.onkeydown = e => { drag = false; keying = /^(Arrow|Page|Home|End)/.test(e.key); };
   inp.onkeyup = () => { keying = false; if (pend) end(); }; inp.onblur = () => { keying = false; if (pend) commit(); };
-  inp.oninput = () => { if (drag && two && Math.abs(inp.value) < 3) inp.value = 0; show(); if (before) setBefore(false); if (!d.free) live = true; set(inp.value/100); draw(); mark(d); };
+  inp.oninput = () => { if (drag && two && Math.abs(inp.value) < 3) inp.value = 0; mix = false; show(); if (before) setBefore(false); if (!d.free) live = true; set(inp.value/100); draw(); mark(d); };
   inp.onchange = () => { if (keying && !d.free) pend = true; else end(); };
   inp.ontouchend = inp.ontouchcancel = () => setTimeout(() => { if (live && !pend) commit(); }); // kéo rồi trả về mức cũ thì không có change
   inp.ondblclick = () => { inp.value = Math.round((d.def ?? DEFAULTS[d.k] ?? GDEF[d.k] ?? 0)*100); inp.oninput(); inp.onchange(); };
@@ -641,8 +662,9 @@ function panel() {
     else if (T.id === 'hair' && !det.hair) sorry(miss || 'Không tìm thấy tóc trong ảnh. Thử ảnh thấy rõ mái tóc hơn.');
     else if ((name === 'Đổi nền' || name === 'Nền ảnh') && !det.info.people) sorry(miss || 'Không tìm thấy người trong ảnh nên chưa đổi được nền.');
     else {
-      if (T.lock && det.info.people) { const on = (S.g.lockBg ?? 1) > 0, b = btn('opt', 'Khoá nền', 'M9 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM3 20c0-3.500 2.500-6 6-6 1 0 2 .2 2.800.6M14.500 17h6v4.500h-6zM16 17v-1.500a1.500 1.500 0 0 1 3 0V17'); b.setAttribute('aria-pressed', on); b.title = 'Giữ khung cảnh phía sau đứng yên khi nắn mặt và dáng'; b.onclick = () => { S.g.lockBg = on ? 0 : 1; setBefore(false); commit(); panel(); draw(); toast(on ? 'Đã tắt khoá nền: khung cảnh sát người sẽ co giãn theo.' : 'Đã khoá nền: khung cảnh phía sau giữ nguyên khi nắn.'); }; opts.append(b); }
-      if ((T.face || T.id === 'skin') && seenFaces().length > 1 && all.some(d => d.scope === 'f')) for (let i = -1; i < det.faces.length; i++) if (!det.gone[i]) { const b = btn('opt', i < 0 ? 'Mọi mặt' : 'Mặt '+(i+1)); b.setAttribute('aria-pressed', facePick === i); b.title = 'Đếm từ trái sang phải'; b.onclick = () => { facePick = i; panel(); }; opts.append(b); }
+      let lock = null; if (T.lock && det.info.people) { const on = (S.g.lockBg ?? 1) > 0, b = btn('opt', 'Khoá nền', 'M9 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM3 20c0-3.500 2.500-6 6-6 1 0 2 .2 2.800.6M14.500 17h6v4.500h-6zM16 17v-1.500a1.500 1.500 0 0 1 3 0V17'); lock = b; b.setAttribute('aria-pressed', on); b.title = 'Giữ khung cảnh phía sau đứng yên khi nắn mặt và dáng'; b.onclick = () => { S.g.lockBg = on ? 0 : 1; setBefore(false); commit(); panel(); draw(); toast(on ? 'Đã tắt khoá nền: khung cảnh sát người sẽ co giãn theo.' : 'Đã khoá nền: khung cảnh phía sau giữ nguyên khi nắn.'); }; }
+      if ((T.face || T.id === 'skin') && seenFaces().length > 1 && all.some(d => d.scope === 'f')) for (let i = -1; i < det.faces.length; i++) if (!det.gone[i]) { const b = btn('opt', i < 0 ? 'Mọi mặt' : 'Mặt '+(i+1)); b.dataset.face = i; b.setAttribute('aria-pressed', facePick === i); b.title = 'Đếm từ trái sang phải'; b.onclick = () => { facePick = i; panel(); ringOn(i); }; opts.append(b); }
+      if (lock) opts.append(lock); else if (T.lock && !lost && seenFaces().length && name !== 'Chiều cao') hint('App chưa tách được người khỏi nền, nên khung cảnh có thể cong theo khi nắn. Kéo nhẹ tay sẽ đẹp hơn.');
       if (T.id === 'body' && lost && name !== 'Chiều cao') sorry(lost); else if (T.id === 'body' && !det.poses.length) hint(name === 'Chiều cao' ? 'Không thấy rõ dáng người, hãy tự chọn vùng chân trên ảnh.' : 'Không thấy rõ dáng người. Dùng Nắn tay để chỉnh eo, vai, tay, chân.');
       if (T.id === 'bg') { if (name === 'Vùng nét' && swapped()) hint('Đang đổi nền nên phần giữ nét luôn theo người.'); else if (placing()) hint('Chạm hoặc kéo trên ảnh để đặt vùng nét.'); else if (!det.info.people && !S.g.bgRegion) hint('Không tách được người khỏi nền, app giữ nét một vùng giữa ảnh. Vào Vùng nét để đổi chỗ.'); }
       if (det.info.people && det.info.weak && (name === 'Đổi nền' || name === 'Nền ảnh' || (name === 'Làm mờ' && !S.g.bgRegion))) hint('App chưa tách rõ người trong ảnh này, viền có thể bị thiếu.');
@@ -652,9 +674,9 @@ function panel() {
         if (d.spots) { hint(working ? 'Đang xoá…' : !seenFaces().length ? 'Không tìm thấy khuôn mặt, hãy chạm từng nốt để xoá.' : 'Chạm vào từng nốt để xoá. Phóng to ảnh cho dễ trúng.'); const b = btn('item', 'Tự xoá mụn', ICON.autoAmt); b.disabled = working || !seenFaces().length; b.onclick = autoSpots; strip.append(b); sizer('spot', .06); continue; }
         if (d.curve) { curvePanel(pill, opts, strip, bar); continue; }
         if (d.hsl) { hslPanel(opts, strip, item); continue; }
-        if (d.ids) { idSizes(pill, bar, hint); continue; }
+        if (d.ids) { idSizes(pill, bar, hint, opts); continue; }
         if (d.sheet) { idSheet(bar, hint); continue; }
-        if (d.idbg) { const n = S.g.bgNew || 0; kind('Giữ nền', () => !(S.g.bgNew > 0), put({ bgNew:0 }), '#2a2a2e'); for (const [t, c] of [['Trắng', '#ffffff'], ['Xanh', '#3d8bd4']]) kind(t, () => S.g.bgNew === 1 && S.g.bgC === c, put({ bgNew:1, bgC:c }), c); if (n) strip.append(el('i', 'sep')); continue; }
+        if (d.idbg) { if (idCrowd()) hint(idCrowd()); const n = S.g.bgNew || 0; kind('Giữ nền', () => !(S.g.bgNew > 0), put({ bgNew:0 }), '#2a2a2e'); for (const [t, c] of [['Trắng', '#ffffff'], ['Xanh', '#3d8bd4']]) kind(t, () => S.g.bgNew === 1 && S.g.bgC === c, put({ bgNew:1, bgC:c }), c); if (n) strip.append(el('i', 'sep')); continue; }
         if (d.contour) { CONTOUR.forEach(([n, o]) => pill(n, () => { const f = S.faces[pick0()]; return Object.keys(o).every(k => (f[k] || 0) === o[k]); }, () => { for (const k in o) setV('f', k, o[k]); setBefore(false); commit(); panel(); draw(); })); strip.append(el('i', 'sep')); continue; }
         if (d.hairs) { const on = () => S.g.hair > 0 ? S.g.hairColor : ''; kind('Tắt', () => !on(), put({ hair:0 }), '#2a2a2e');
           for (const [n, c] of HAIR) kind(n, () => on() === c, () => { cur[key] = 'hair'; put({ hairColor:c, hair:S.g.hair > 0 ? S.g.hair : .8 })(); }, strand(c));
@@ -680,13 +702,14 @@ function panel() {
     }
   }
   const d = list.find(x => x.k === cur[key]) || list[0];
-  if (d && d.scope === 'g' && T.face && seenFaces().length > 1 && facePick >= 0) hint('Thanh này áp dụng cho mọi người trong ảnh.');
+  if (d && d.scope === 'g' && seenFaces().length > 1 && (T.face ? facePick >= 0 : T.id === 'skin' || T.id === 'hair')) hint('Thanh này áp dụng cho mọi người trong ảnh.');
   if (d && d.k === 'balance' && seenFaces().length) { const L = det.faces.filter((_, i) => !det.gone[i] && (facePick < 0 || facePick === i)), n = Math.min(...L.map(f => Shape.facing(f, src.width, src.height))); if (n < .6) hint(L.length > 1 ? 'Mặt nào quay nghiêng thì thanh này chỉ có tác dụng nhẹ hoặc tắt.' : n < .05 ? 'Mặt đang quay nghiêng nên thanh này không có tác dụng.' : 'Mặt hơi quay nghiêng nên thanh này chỉ có tác dụng nhẹ.'); }
   if (d) { const z = SIDED.has(d.k) && T.id === 'face' ? side : '', e = z ? { ...d, k:d.k+z } : d;
     const b = strip.querySelector(`.item[data-k="${d.k}"]`); b && b.setAttribute('aria-pressed', true);
     // kéo xong thì nút kiểu sáng đúng kiểu đang dùng; tên thanh hiện cạnh thanh khi nút của nó có thể nằm ngoài màn hình
     const styled = !!strip.querySelector('.pill,.kind,.sw,.preset'), hues = !!opts.querySelector('.hue'), done = () => { if (shape() !== shape0) return panel(); for (const b of [...opts.children, ...strip.children]) { if (b.on) b.setAttribute('aria-pressed', b.on()); if (b.dot) dotOn(b, b.dot()); } };
-    bar.append(slider({ ...d, nm:styled, def:z ? 0 : d.def }, d.get || (() => getV(e)), d.set || (v => setV(e.scope, e.k, v)), (styled || hues) && !d.free ? done : null));
+    const mix = mixed(d, e.k); if (mix && T.id === 'auto') opts.textContent = ''; if (mix) hint('Mỗi mặt đang một mức khác nhau. Kéo thanh này sẽ đặt lại cho tất cả.');
+    bar.append(slider({ ...d, nm:styled, def:z ? 0 : d.def, mix }, d.get || (() => getV(e)), d.set || (v => setV(e.scope, e.k, v)), mix ? panel : (styled || hues) && !d.free ? done : null));
     if (SIDED.has(d.k) && T.id === 'face') { const q = btn('side', SIDES[side]); q.title = 'Đổi giữa cả hai bên, bên trái và bên phải (tính theo ảnh)'; q.onclick = () => { side = { '':'L', L:'R', R:'' }[side]; panel(); }; q.classList.toggle('on', !!side); bar.append(q); } }
   if (T.id === 'preset' && group !== MINE && S.preset !== 'none') { const on = loc.fav.includes(S.preset), b = btn('ico star', '', STAR); b.setAttribute('aria-pressed', on); b.setAttribute('aria-label', 'Yêu thích'); b.title = on ? 'Bỏ khỏi Yêu thích' : 'Thêm vào Yêu thích'; b.onclick = () => { loc.fav = on ? loc.fav.filter(x => x !== S.preset) : [S.preset, ...loc.fav]; keepLoc(); panel(); if (!on) toast('Đã thêm vào nhóm Yêu thích.'); }; bar.append(b); }
   // nút bỏ / nút xong
@@ -697,7 +720,9 @@ function panel() {
     S0.onkeydown = e => { const d = { ArrowLeft:-1, ArrowRight:1 }[e.key]; if (!d) return; e.preventDefault(); pickSub((si+d+subs.length)%subs.length); const b = $('#panel .subs [aria-selected=true]'); b && b.focus({ preventScroll:true }); };
     subs.forEach((n, i) => { const b = btn('', n); b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', i === si); b.onclick = () => pickSub(i); S0.append(b); }); } else S0.append(el('b', '', T.name));
   foot.append(x, S0, y);
-  P.append(opts, bar, strip, foot);
+  // ghi chú đi cùng các nút hay nhiều ghi chú một lúc thì nằm hàng riêng, kẻo bị đẩy ra ngoài màn hình
+  const notes = el('div', 'notes'); const H = opts.querySelectorAll('.hint'), more = !!opts.querySelector('button'); if (more || H.length > 1) notes.append(...H);
+  P.append(...(more || !notes.children.length ? [opts] : []), notes, bar, strip, foot);
   if (left >= 0) strip.scrollLeft = left; else { const on = strip.querySelector('[aria-pressed=true]'); if (on && on.offsetLeft > strip.clientWidth*.8) strip.scrollLeft = on.offsetLeft-strip.clientWidth/2+on.offsetWidth/2; }
   S0.scrollLeft = sl; const a = S0.querySelector('[aria-selected=true]'); if (a) { const l = a.offsetLeft; if (l < S0.scrollLeft+20 || l+a.offsetWidth > S0.scrollLeft+S0.clientWidth-20) S0.scrollLeft = l-S0.clientWidth/2+a.offsetWidth/2; }
   if (cls) { const L = P.querySelectorAll(`.${cls} button,.${cls} input,.${cls} .curve b`), b = (fk && P.querySelector(`.item[data-k="${fk}"]`)) || L[Math.min(ix, L.length-1)]; b && b.focus({ preventScroll:true }); }
@@ -831,10 +856,14 @@ const keepRecs = () => { try { localStorage.setItem('meitan-rec', JSON.stringify
 recs = readRecs() || [];
 const lookNow = () => cleanLook({ preset:S.preset, amt:S.presetAmt, g:S.g, f:seenFaces().length ? S.faces[pick0()] : null });
 const sameLook = (r, n) => { const f = r.f && n.f; return JSON.stringify([r.preset, r.amt, r.g, f && r.f]) === JSON.stringify([n.preset, n.amt, n.g, f && n.f]); };
+/* only: chỉ áp trang điểm cho một mặt, -1 là mọi mặt */
+function putRec(st, r, only) {
+  const g = JSON.parse(JSON.stringify(r.g)); for (const k of [...RG, 'curve']) if (k in g) st.g[k] = g[k]; else delete st.g[k];
+  st.preset = r.preset; st.presetAmt = r.amt; if (r.f) st.faces.forEach((o, i) => { if (only >= 0 && only !== i) return; for (const k of [...RF, ...RC, ...RS.map(d => d.choice)]) if (k in r.f) o[k] = r.f[k]; else delete o[k]; });
+}
 function useRec(r) {
-  recAt = r.id; naming = null; const g = JSON.parse(JSON.stringify(r.g)); for (const k of [...RG, 'curve']) if (k in g) S.g[k] = g[k]; else delete S.g[k];
-  S.preset = r.preset; S.presetAmt = r.amt; if (r.f) S.faces.forEach(o => { for (const k of [...RF, ...RC, ...RS.map(d => d.choice)]) if (k in r.f) o[k] = r.f[k]; else delete o[k]; });
-  tuned(); if (r.f && RF.some(k => r.f[k] && !(k in DEFAULTS)) && !seenFaces().length) toast('Ảnh này không thấy khuôn mặt nên phần trang điểm chưa áp được.');
+  recAt = r.id; naming = null; putRec(S, r, facePick);
+  tuned(); if (r.f && RF.some(k => r.f[k] && !(k in DEFAULTS)) && seenFaces().length !== 1) toast(!seenFaces().length ? 'Ảnh này không thấy khuôn mặt nên phần trang điểm chưa áp được.' : facePick < 0 ? 'Đã áp trang điểm cho mọi người trong ảnh.' : `Đã áp trang điểm cho Mặt ${facePick+1}.`);
 }
 /* mở hai thẻ cùng lúc: đọc lại danh sách trước khi ghi để không mất công thức của thẻ kia */
 const syncRecs = () => { if (recSafe) recs = readRecs() || recs; };
@@ -847,12 +876,39 @@ function saveRec() {
 function dropRec(r) {
   if (!confirm(`Xoá công thức "${r.name}"? Ảnh đang chỉnh vẫn giữ nguyên.`)) return; syncRecs(); recs = recs.filter(x => x.id !== r.id); if (recAt === r.id) recAt = ''; if (!recs.length) wiping = false; recSafe = keepRecs(); panel(); toast('Đã xoá công thức.');
 }
+/* áp cho nhiều ảnh (js/batch.js): mở, nhận diện, vẽ rồi trả bộ nhớ từng ảnh; ảnh đang chỉnh không đổi */
+const makesUp = r => !!r.f && RF.some(k => r.f[k] && !(k in DEFAULTS)), SKIN = partsOf('skin').filter(d => d.scope === 'g').map(d => d.k);
+async function recMany() {
+  if (!src || busy || opening || working || saving || modal()) return; if (pend || live) commit(); setBefore(false); syncRecs(); if (!recs.length) { panel(); return; } modals++;
+  try { await Batch.open({ recs, at:recAt, run:recFile, canShare, deliver, ios:IOS }); } finally { modals--; }
+}
+async function recFile(file, r, stopped) {
+  let f, s0, d; const trash = [];
+  try {
+    const bmp = await decode(file); if (stopped()) { drop(bmp); return null; }
+    const z = fitIn(bmp.width, bmp.height); f = bmp.big && z > .999 ? bmp : toCanvas(bmp, Math.max(bmp.width, bmp.height)*z); if (f !== bmp) drop(bmp); s0 = toCanvas(f, PREVIEW); trash.push(f, s0);
+    let t; try { await Promise.race([Detect.load(), new Promise((_, no) => { t = setTimeout(no, 60000, new Error('slow')); })]); d = await Detect.run(s0); } catch (e) { console.warn(e); d = { faces:[], poses:[], failed:true, ...Detect.analyse(s0, [], null) }; } finally { clearTimeout(t); }
+    trash.push(d.seg, d.hair); if (stopped()) return null;
+    d.mask = { canvas:d.seg }; d.gone = d.faces.map(() => false); d.goneP = d.poses.map(() => false); let err;
+    for (const k of [1, 1, .8, .6]) { let q = null; const was = [S, full, det, field]; // vẽ xong trong một lượt nên mượn tạm các biến của ảnh đang chỉnh
+      try { try { full = f; det = d; field = null; S = fresh(); putRec(S, r, -1); q = shoot(k); } finally { [S, full, det, field] = was; }
+        const blob = await new Promise(ok => q.c.toBlob(ok, 'image/jpeg', .95)); if (!blob || bad(q.E)) throw new Error('toBlob');
+        const n = 104, m = Math.min(q.c.width, q.c.height), thumb = Shape.mk(n, n), x = thumb.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(q.c, (q.c.width-m)/2, (q.c.height-m)/2, m, m, 0, 0, n, n);
+        const need = makesUp(r) ? 'trang điểm' : SKIN.some(k => r.g[k]) ? 'phần da' : '', note = [need && d.failed ? `Chưa tải được bộ nhận diện nên chưa có ${need}.` : makesUp(r) && !d.faces.length ? 'Không thấy khuôn mặt nên chưa có trang điểm.' : '', k < 1 ? 'Máy thiếu bộ nhớ nên ảnh nhỏ hơn gốc.' : ''].filter(Boolean).join(' ');
+        return { blob, thumb, note }; }
+      catch (e) { console.warn(e); err = e; } finally { if (q) q.E.dispose(); }
+      await new Promise(ok => setTimeout(ok, 400)); if (stopped()) return null; }
+    throw new Error('memory', { cause:err });
+  } finally { for (const c of trash) if (c) c.width = 0; }
+}
 function recPanel(strip, bar, hint) {
   const now = lookNow(), full = recs.length >= MAXR, add = btn('item', 'Lưu bản này', 'M12 5v14M5 12h14'); add.disabled = naming != null || wiping;
-  hint(wiping ? 'Chạm công thức muốn xoá. Ảnh đang chỉnh vẫn giữ nguyên.' : full && naming != null ? 'Đã đủ 20 công thức. Gõ tên một công thức đã có để thay.' : full ? 'Đã đủ 20 công thức. Bấm Xoá bớt để có chỗ, hoặc lưu trùng tên để thay.' : recs.length ? 'Chạm để áp màu, da và trang điểm đã lưu lên ảnh này.' : 'Lưu bộ lọc, màu, da và trang điểm đang dùng để áp cho ảnh khác.');
+  const who = wiping || seenFaces().length < 2 ? '' : naming != null || !recs.length ? ` Trang điểm lấy theo Mặt ${pick0()+1}.` : facePick >= 0 ? ` Trang điểm chỉ áp cho Mặt ${facePick+1}.` : ' Trang điểm sẽ áp cho mọi người trong ảnh.';
+  hint((wiping ? 'Chạm công thức muốn xoá. Ảnh đang chỉnh vẫn giữ nguyên.' : full && naming != null ? 'Đã đủ 20 công thức. Gõ tên một công thức đã có để thay.' : full ? 'Đã đủ 20 công thức. Bấm Xoá bớt để có chỗ, hoặc lưu trùng tên để thay.' : recs.length ? 'Chạm để áp màu, da và trang điểm đã lưu lên ảnh này.' : 'Lưu bộ lọc, màu, da và trang điểm đang dùng để áp cho ảnh khác.')+who);
   add.onclick = () => { if (now.preset === 'none' && !Object.keys(now.g).length && !(now.f && RF.some(k => now.f[k] && !(k in DEFAULTS)))) { toast('Ảnh chưa chỉnh màu, da hay trang điểm nên chưa có gì để lưu.'); return; }
     let n = 1; while (recs.some(r => r.name === 'Công thức '+n)) n++; naming = full ? '' : 'Công thức '+n; panel(); const i = $('#panel .name'); i.focus(); i.select(); }; strip.append(add);
   if (recs.length) { const b = btn('item', wiping ? 'Xong' : 'Xoá bớt', wiping ? 'M4 12.500l5.500 6L20 6' : BIN); b.setAttribute('aria-pressed', wiping); b.disabled = naming != null; b.onclick = () => { wiping = !wiping; panel(); }; strip.append(b); }
+  if (recs.length) { const b = btn('item', 'Áp cho nhiều ảnh', 'M8 4h12v12H8zM4 8v12h12M8 13l3.500-3.500L15 13l2-2 3 3'); b.disabled = naming != null || wiping; b.onclick = recMany; strip.append(b); }
   for (const r of recs) { const b = el('button', 'preset'); b.type = 'button'; b.title = r.name; if (wiping) b.setAttribute('aria-label', `Xoá ${r.name}`); else b.setAttribute('aria-pressed', sameLook(r, now)); b.append(thumbOf(r.preset, 'rec '+r.id), el('span', '', r.name)); b.onclick = () => wiping ? dropRec(r) : useRec(r); strip.append(b); }
   if (naming != null) { const i = el('input', 'name'), ok = btn('primary', 'Lưu'), no = btn('', 'Huỷ'); i.type = 'text'; i.maxLength = 24; i.value = naming; i.autocomplete = 'off'; i.enterKeyHint = 'done'; i.setAttribute('aria-label', 'Tên công thức'); i.oninput = () => { naming = i.value; };
     no.onclick = () => { naming = null; panel(); }; ok.onclick = saveRec; i.onkeydown = e => { if (e.isComposing) return; if (e.key === 'Enter') { e.preventDefault(); saveRec(); } else if (e.key === 'Escape') { e.stopPropagation(); no.onclick(); } }; bar.append(i, ok, no); return; }
@@ -874,9 +930,22 @@ for (const n of ['#panel', '#tabs']) $(n).addEventListener('wheel', e => { const
 let visit = 0; const idNote = 'Cỡ đầu theo mức thường gặp. Bạn cần xem lại quy định của nơi nhận ảnh.';
 /* kéo cao hay kéo chân sau khi cắt làm khung sai tỉ lệ; tính từ trạng thái vì khung ảnh có thể chưa vẽ lại */
 const idOff = z => Math.abs(full.width/Shape.stretch(S.g, S.zones, full.height).yo[5]/(z.w/z.h)-1) > .01, ID_OFF = 'Ảnh đã bị kéo dài nên sai cỡ. Hãy chọn lại cỡ';
-function idSizes(pill, bar, hint) {
+/* người được cắt: S.id.who, đếm trên ảnh lúc vừa mở mục (chưa cắt). Chưa cắt lần nào thì theo mặt đang chọn, không có thì mặt lớn nhất */
+const idFaces = () => { const D = entry.base.det; return D.faces.map((f, i) => i).filter(i => !(D.gone && D.gone[i])); };
+function idWho() {
+  const L = idFaces(), D = entry.base.det, { width:w, height:h } = entry.base.full0; if (!L.length) return -1;
+  if (S.id && S.id.v === visit && L.includes(S.id.who)) return S.id.who; if (entry.base === base && L.includes(facePick)) return facePick;
+  return L.reduce((a, b) => Shape.frame(D.faces[b], w, h).fw > Shape.frame(D.faces[a], w, h).fw ? b : a);
+}
+const faceMid = (i, w, h) => { const P = entry.base.det.faces[i]; return [(P[234][0]+P[454][0])/2*w, (P[10][1]+P[152][1])/2*h]; };
+/* vai rộng chừng hai lần mặt: người khác có phần thân hay đầu chạm vào khung thì nhắc */
+const idNear = (box, who, w, h) => !!box && idFaces().some(i => { if (i === who) return false; const { fw, fh } = Shape.frame(entry.base.det.faces[i], w, h), [x, y] = faceMid(i, w, h); return Math.abs(x-box.cx) < box.w/2+fw*1.05 && y-fh*.75 < box.cy+box.h/2; });
+/* đã xoá một mảng lớn sau khi cắt thì thôi nhắc; xoá vài nốt mụn thì vẫn nhắc */
+const idCrowd = () => S.id && S.id.near && !patches.some(p => p.c.width > full.width*.1 && p.c.height > full.height*.1) ? 'Trong khung có thể còn người bên cạnh. Dùng Xoá vật để bỏ, hoặc chọn ảnh chụp một mình.' : '';
+function idSizes(pill, bar, hint, opts) {
   if (!window.IdPhoto || !window.Crop) { hint('Chưa tải được phần ảnh thẻ. Hãy tải lại trang.'); return; } const was = S.id && IdPhoto.sizeOf(S.id.size), off = was && idOff(was), now = was && !off && was.id;
-  hint(off ? ID_OFF+'.' : now ? idNote : seenFaces().length ? 'Chọn cỡ, app tự cắt theo khuôn mặt. Bạn cần xem lại quy định của nơi nhận ảnh.' : 'Không tìm thấy khuôn mặt. Chọn cỡ rồi bấm Chỉnh khung để tự đặt.');
+  hint(off ? ID_OFF+'.' : now ? idCrowd() || idNote : seenFaces().length ? 'Chọn cỡ, app tự cắt theo khuôn mặt. Bạn cần xem lại quy định của nơi nhận ảnh.' : 'Không tìm thấy khuôn mặt. Chọn cỡ rồi bấm Chỉnh khung để tự đặt.');
+  const L = idFaces(), who = idWho(); if (L.length > 1) L.forEach(i => { const b = btn('opt', 'Mặt '+(i+1)), raw = entry.base === base; if (raw) b.dataset.face = i; b.setAttribute('aria-pressed', i === who); b.title = 'Đếm từ trái sang phải'; b.onclick = () => { if (now) { if (i !== who) idCrop(IdPhoto.sizeOf(now), false, i); } else if (raw) { facePick = i; panel(); ringOn(i); } }; opts.append(b); });
   for (const z of IdPhoto.SIZES) pill(z.name, () => now === z.id, () => idCrop(z));
   const b = btn('big', 'Chỉnh khung'); b.disabled = !now; b.onclick = () => idCrop(IdPhoto.sizeOf(now), true); bar.append(b);
 }
@@ -884,15 +953,16 @@ function idSheet(bar, hint) {
   const z = window.IdPhoto && S.id && IdPhoto.sizeOf(S.id.size); if (!z) { hint('Hãy chọn cỡ ở mục Cỡ ảnh trước.'); return; } if (idOff(z)) { hint(ID_OFF+' ở mục Cỡ ảnh.'); return; }
   const { nx, ny } = IdPhoto.plan(z); hint(`${nx*ny} ảnh ${z.name} trên giấy 10x15 cm, có đường cắt. In đúng cỡ gốc, đừng chọn thu phóng.`); const b = btn('primary big', 'Xếp tờ in 10x15 cm'); b.onclick = () => makeSheet(z); bar.append(b);
 }
-async function idCrop(z, adjust) {
+async function idCrop(z, adjust, to) {
   if (!src || busy || opening || working || saving || modals || !entry) return; if (pend || live) commit(); setBefore(false);
-  const id = shown, now = S, H = history[hpos], keep = {}; for (const k of ['bgNew', 'bgC', 'bgEdge', 'bgPhoto']) keep[k] = now.g[k];
-  const undo = () => { const i = history.indexOf(H); if (i >= 0) hpos = i; restore(H); panel(); draw(); syncBar(); }; let r, box;
+  const id = shown, now = S, H = history[hpos], fp = facePick, keep = {}; let who = to ?? idWho(); for (const k of ['bgNew', 'bgC', 'bgEdge', 'bgPhoto']) keep[k] = now.g[k];
+  const undo = () => { const i = history.indexOf(H); if (i >= 0) hpos = i; restore(H); facePick = fp; panel(); draw(); syncBar(); }; let r, box;
   try {
-    if (H !== entry) restore(entry); const w0 = full.width, h0 = full.height, seen = seenFaces().map(f => [Shape.frame(f, w0, h0).fw, f]).sort((a, b) => b[0]-a[0]);
-    if (adjust) { modals++; try { r = await Crop.open({ image:full, ratio:z.w/z.h, rect:now.id && now.id.v === visit ? now.id.box : null, title:'Chỉnh khung '+z.name, lock:true }); } finally { modals--; } if (id !== shown) return; if (!r) return undo(); box = IdPhoto.rectOf(r.map, r.canvas.width, r.canvas.height); }
-    else { box = IdPhoto.rect(seen.length ? seen[0][1] : null, w0, h0, det.info.people ? det.mask.canvas : null, z); r = IdPhoto.cut(full, box); }
-    await applyCrop(r, w0, h0, id, () => { delete S.g.height; delete S.g.legLen; for (const k in keep) if (keep[k] == null) delete S.g[k]; else S.g[k] = keep[k]; S.id = { size:z.id, box, v:visit };
+    if (H !== entry) restore(entry); const w0 = full.width, h0 = full.height;
+    if (adjust) { modals++; try { r = await Crop.open({ image:full, ratio:z.w/z.h, rect:now.id && now.id.v === visit ? now.id.box : null, title:'Chỉnh khung '+z.name, lock:true }); } finally { modals--; } if (id !== shown) return; if (!r) return undo(); box = IdPhoto.rectOf(r.map, r.canvas.width, r.canvas.height);
+      if (box) { const far = i => { const [x, y] = faceMid(i, w0, h0); return Math.hypot(x-box.cx, y-box.cy); }; who = idFaces().reduce((a, b) => a < 0 || far(b) < far(a) ? b : a, -1); } }
+    else { box = IdPhoto.rect(who < 0 ? null : det.faces[who], w0, h0, det.info.people ? det.mask.canvas : null, z); r = IdPhoto.cut(full, box); }
+    await applyCrop(r, w0, h0, id, () => { delete S.g.height; delete S.g.legLen; for (const k in keep) if (keep[k] == null) delete S.g[k]; else S.g[k] = keep[k]; S.id = { size:z.id, box, v:visit, who, near:idNear(box, who, w0, h0) };
       const i = history.indexOf(entry0); if (PHONE && i >= 0 && now.id && now.id.v === visit) hpos = i; }); // máy ít bộ nhớ: cỡ mới thay cỡ vừa thử, để còn chỗ cho các bước trước đó
     if (id === shown && box && box.tight) toast('Ảnh chụp sát quá nên đầu sẽ to hơn mức thường gặp.');
   } catch (e) { console.error(e); if (id !== shown) return; busy = false; $('#busy').hidden = true; undo(); toast('Chưa cắt được ảnh. Hãy thử lại.'); }
@@ -964,7 +1034,9 @@ async function fromP3(file, bmp) {
     c.big = bmp.big; drop(bmp); return c;
   } catch (e) { console.warn(e); return bmp; }
 }
-async function open(file) {
+/* chừa chỗ cho phần chân kéo dài và giới hạn bộ nhớ đồ hoạ */
+const fitIn = (W, H) => { const M = engine.maxTex; return Math.min(1, M/W, (M > 8192 ? M/1.65 : M)/H, Math.sqrt(MAX_IN/(W*H))); };
+async function open(file, again) { // again: đang mở lại bản dở, chưa xoá bản đã giữ
   if (!file) return; const id = ++loadId, B = $('#busy'); let bmp, err;
   opening++; if (!working) { B.textContent = 'Đang mở ảnh…'; B.hidden = false; } panel(); syncBar();
   try { bmp = await decode(file, () => { if (id === loadId) { $('#busy').textContent = 'Đang đọc ảnh iPhone…'; $('#busy').hidden = false; } }); } catch (e) { console.error(e); err = e; }
@@ -974,8 +1046,7 @@ async function open(file) {
   if (err) { toast(err.message === 'heic-net' ? 'Chưa tải được bộ đọc ảnh iPhone. Kiểm tra mạng rồi thử lại.' : 'Không đọc được tệp này. App nhận ảnh HEIC, JPG, PNG và WebP.'); return; }
   $('#toast').hidden = true; fileName = (file.name || 'anh').replace(/\.[^.]+$/, '');
   try { engine = engine || new Engine(cv); } catch (e) { console.error(e); toast(e.message); return; }
-  // chừa chỗ cho phần chân kéo dài và giới hạn bộ nhớ đồ hoạ
-  const M = engine.maxTex, W0 = bmp.width, H0 = bmp.height, big = bmp.big || [W0, H0], k = Math.min(1, M/W0, (M > 8192 ? M/1.65 : M)/H0, Math.sqrt(MAX_IN/(W0*H0)));
+  const W0 = bmp.width, H0 = bmp.height, big = bmp.big || [W0, H0], k = fitIn(W0, H0); keepNew(file, again);
   dropStroke0(); const gone = [...history]; if (base) gone.push({ base, patches }, { base:origin, patches:[] }); history = []; hpos = -1; entry = entry0 = base = origin = null; patches = []; purge(gone); freeComp(); hideShare();
   const f = bmp.big && k > .999 ? bmp : toCanvas(bmp, Math.max(W0, H0)*k); base = origin = { full0:f, src0:toCanvas(f, PREVIEW), big:f.width < big[0]-1 ? big : null }; if (f !== bmp) drop(bmp);
   if (base.big) toast(`Ảnh ${big[0]} x ${big[1]} rất lớn nên app chỉnh và lưu ở cỡ ${f.width} x ${f.height}.`);
@@ -1021,6 +1092,85 @@ function warm(id) { const B = base; const pre = () => { if (id !== shown) return
 /* mở ảnh mới từ nút, kéo thả hoặc dán: hỏi trước khi bỏ các chỉnh sửa đang có */
 function openNew(f) { if (!f || modal()) return; if (src && (unsaved() || working || live) && !confirm('Mở ảnh mới? Các chỉnh sửa trên ảnh này sẽ mất.')) return; return open(f); }
 
+/* ---------- bản đang làm dở (js/draft.js) ----------
+   Điện thoại hay đóng trang khi chuyển app. Ảnh và bước đang chỉnh được giữ trong máy: ghi sau mỗi lần chỉnh một chút, chỉnh liên tục thì cũng không quá vài giây, và khi rời trang.
+   Ghi từ history[hpos] nên không đụng tới phần đang kéo; màn Trang trí đang mở thì ghi kèm các lớp đang có. Lỗi thì thử lại sau, máy hết chỗ thì nhắc một lần */
+const keep = { id:'', file:null, at:null, bad:0, retry:0, told:false, seq:0, first:0, on:false, more:false, t:0, down:false, thumb:'' }, blobOf = new WeakMap(), keyOf = new WeakMap(), uid = () => Date.now().toString(36)+Math.random().toString(36).slice(2, 8);
+const KEEP_MAX = 4000, KEEP_AGAIN = 40000; // chờ lâu nhất khi chỉnh liên tục; nghỉ giữa các lần thử lại
+for (const n of ['pointerdown', 'pointerup', 'pointercancel']) addEventListener(n, () => { keep.down = n === 'pointerdown'; }, { capture:true, passive:true });
+const keepIn = ms => { clearTimeout(keep.t); keep.t = setTimeout(keepNow, ms); };
+/* ảnh đã nén sẵn thì ghi nhanh, còn phải nén thì đợi ngừng tay lâu hơn */
+const keepSoon = ms => { const now = Date.now(); if (!keep.first) keep.first = now; keepIn(ms ?? Math.max(0, Math.min(history[hpos] && picsOf(history[hpos]).some(([c]) => !blobOf.has(c)) ? 1500 : 300, keep.first+KEEP_MAX-now))); };
+const dropDraft = id => Draft.clear(id).catch(e => console.warn(e)).then(() => { if (id !== keep.id) Draft.free(id); });
+/* ảnh khác vừa mở: bản đang giữ là của ảnh cũ nên bỏ. id: đang mở lại đúng bản này */
+function keepNew(file, id) {
+  const old = id ? [] : [...new Set([keep.id, seenDraft])]; if (id && keep.id && keep.id !== id) old.push(keep.id); clearTimeout(keep.t); keep.seq++;
+  Object.assign(keep, { id:id || uid(), file, at:null, bad:0, retry:0, told:false, first:0, thumb:'' }); Draft.hold(keep.id); for (const q of old) if (q) dropDraft(q); if (!id) { seenDraft = ''; $('#draft').hidden = true; }
+}
+async function encoded(c, type) { if (blobOf.has(c)) return; const b = await new Promise(ok => c.toBlob(ok, type, 1)); if (!b) throw new Error('toBlob'); blobOf.set(c, b); keyOf.set(c, uid()); }
+function keepThumb() { if (before && keep.thumb) return keep.thumb; const n = 144, m = Math.min(cv.width, cv.height), c = Shape.mk(n, n), x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; for (const s of dc.hidden ? [cv] : [cv, dc]) x.drawImage(s, (cv.width-m)/2, (cv.height-m)/2, m, m, 0, 0, n, n); return keep.thumb = c.toDataURL('image/jpeg', .8); }
+/* các canvas mà bước H cần giữ */
+function picsOf(H) { const ph = photos.get(photoOf(H.s)), L = H.base === origin ? [] : [[H.base.full0, 'image/jpeg']]; if (ph) L.push([ph, 'image/jpeg']); for (const p of H.patches) { L.push([p.c, 'image/png']); if (p.hole) L.push([p.hole, 'image/png']); } return L; }
+/* gói bước H lại để ghi; mọi canvas phải nén xong từ trước */
+function pack(H, lay) {
+  const parts = [['file', keep.file]], put = c => { parts.push([keyOf.get(c), blobOf.get(c)]); return keyOf.get(c); }, ph = photos.get(photoOf(H.s)); let s = H.s;
+  if (lay) { const q = JSON.parse(s); q.layers = lay.items; if (lay.items.length) q.layZ = knots(); else delete q.layZ; s = JSON.stringify(q); }
+  return [{ id:keep.id, name:fileName, s, field:H.field, big:H.base.big, thumb:keepThumb(), at:Date.now(), faces:H.base.det.faces.map(f => [f[1][0], f[1][1]]), base:H.base === origin ? null : put(H.base.full0), photo:ph ? put(ph) : null, patches:H.patches.map(p => ({ x:p.x, y:p.y, bg:p.bg, c:put(p.c), hole:p.hole ? put(p.hole) : null })) }, parts];
+}
+async function keepNow(now) {
+  now = now === true; clearTimeout(keep.t); const H = history[hpos]; if (!src || !H) return; const lay = window.Layers && Layers.current(), at = lay ? lay.at : H, id = keep.id;
+  if (!lay && !unsaved()) { keep.first = 0; if (keep.at || keep.on) { keep.at = null; keep.seq++; await dropDraft(id); } return; }
+  if (at === keep.at) { keep.first = 0; return; }
+  if (now) { if (!picsOf(H).some(([c]) => !blobOf.has(c))) { try { const w = Draft.writeNow(...pack(H, lay)); if (w) { const n = ++keep.seq; w.then(() => kept1(id, n, at), () => { if (id === keep.id) keepIn(1000); }); return; } } catch (e) { console.warn(e); } } }
+  else if (keep.down || live || stroke || busy || working || saving) return keepIn(keep.first ? 300 : 1000);
+  else if (keep.retry > Date.now()) return keepIn(keep.retry-Date.now());
+  if (keep.on) { keep.more = true; return; } keep.on = true; const n = ++keep.seq; let miss = null;
+  try {
+    for (const [c, type] of picsOf(H)) await encoded(c, type);
+    if (id === keep.id && n === keep.seq) { if (await Draft.write(...pack(H, lay), () => n !== keep.seq || id !== keep.id)) kept1(id, n, at); }
+  } catch (e) { miss = e; }
+  keep.on = false; if (miss && id === keep.id && history.includes(H)) keepFail(miss);
+  if (keep.more) { keep.more = false; if (document.hidden) keepNow(true); else keepSoon(); } // rời trang rồi thì ghi luôn, hẹn giờ có thể không chạy nữa
+}
+function kept1(id, n, at) { if (id !== keep.id || n !== keep.seq) return; Object.assign(keep, { at, bad:0, retry:0, first:0 }); }
+/* hỏng một lần thì thử lại ngay ở lần sau, hỏng nữa thì nghỉ một lúc. Chỉ nhắc khi máy hết chỗ, mỗi ảnh một lần */
+function keepFail(e) {
+  console.warn('Chưa giữ được bản đang làm dở', e); keep.first = 0; if (++keep.bad > 1) keep.retry = Date.now()+KEEP_AGAIN; keepIn(keep.bad > 1 ? KEEP_AGAIN : 1500);
+  if (keep.bad > 1 && !keep.told && !document.hidden && !modal() && (e.message === 'full' || e.name === 'QuotaExceededError')) { keep.told = true; toast('Máy sắp hết chỗ nên app chưa giữ được bản đang làm dở. Bạn nhớ lưu ảnh nhé.'); }
+}
+const leaving = () => { if (!src) return; if ((pend || live) && !stroke && !busy && !opening && !working && !saving) commit(); keepNow(true); };
+document.addEventListener('visibilitychange', () => { if (document.hidden) leaving(); else if (src) keepCheck(); else showDraft(); }); addEventListener('pagehide', leaving); addEventListener('pageshow', e => { if (e.persisted) { if (src) keepCheck(); else showDraft(); } });
+/* quay lại trang mà bản đã ghi không còn (thẻ khác hay máy đã xoá) thì ghi lại */
+async function keepCheck() { const { id, at } = keep; if (!at) return keepSoon(); try { if (!await Draft.has(id) && id === keep.id && at === keep.at) { keep.at = null; Draft.forget(id); keepSoon(); } } catch (e) { console.warn(e); } }
+/* màn hình đầu: mời mở lại. Vừa tải lại trang thì trang cũ có thể chưa kịp trả bản của nó, nên xem lại vài lần */
+let seenDraft = '', seenT = 0;
+async function showDraft(n = 0) {
+  clearTimeout(seenT); if (src || opening || $('#draftGo').disabled) return; let L; try { L = await Draft.list(); } catch (e) { console.warn(e); return; } if (src || opening || $('#draftGo').disabled) return;
+  const m = L.m; if (L.others && n < 4) seenT = setTimeout(showDraft, 400*2**n, n+1); seenDraft = m ? m.id : ''; $('#draft').hidden = !m; if (!m) return;
+  const t = new Date(m.at), z = n => String(n).padStart(2, '0'); $('#draft img').src = m.thumb; $('#draftAt').textContent = `Lúc ${z(t.getHours())}:${z(t.getMinutes())} ngày ${t.getDate()}/${t.getMonth()+1}.`;
+}
+showDraft();
+$('#draftDel').onclick = async () => { if (!confirm('Xoá bản đang làm dở? Ảnh gốc trong máy vẫn còn.')) return; $('#draft').hidden = true; await dropDraft(seenDraft); seenDraft = ''; toast('Đã xoá bản đang làm dở.'); showDraft(); };
+/* phần chỉnh phải có bộ nhận diện mới vẽ được */
+const needsDet = st => st.g.bgNew > 0 || st.faces.some(f => Object.values(f).some(Boolean)) || TABS.some(t => /^(face|skin|makeup|hair|body)$/.test(t.id) && t.subs.some(q => q[1].some(o => o.k && st.g[o.k])));
+$('#draftGo').onclick = async () => {
+  if (src || opening) return; let D = null; const to = uid(); $('#draftGo').disabled = true; try { await Draft.hold(to); D = await Draft.take(seenDraft, to); } catch (e) { console.warn(e); } $('#draftGo').disabled = false;
+  if (!D) { Draft.free(to); toast('Chưa mở lại được bản này. Hãy chọn lại ảnh.'); showDraft(); return; } seenDraft = to; if (src || opening) { Draft.free(to); return; }
+  const { m, blobs } = D, n = loadId, cv0 = async (k, type) => { const i = await createImageBitmap(blobs[k]), c = Shape.mk(i.width, i.height); c.getContext('2d', { willReadFrequently:true }).drawImage(i, 0, 0); drop(i); blobOf.set(c, blobs[k]); keyOf.set(c, k); return c; };
+  await open(blobs.file, to); if (keep.id !== to) Draft.free(to); if (loadId !== n+1 || shown !== loadId || busy) return;
+  const id = shown, B = $('#busy'); fileName = m.name; busy = true; B.textContent = 'Đang mở lại bản đang làm dở…'; B.hidden = false; panel(); syncBar();
+  try {
+    let nb = base; if (m.base) { const f = await cv0(m.base); nb = { full0:f, src0:toCanvas(f, PREVIEW), big:m.big, mask:null }; nb.det = base.det.failed ? { faces:[], poses:[], failed:true, ...Detect.analyse(nb.src0, [], null) } : await detect(nb.src0, id); }
+    const L = []; for (const p of m.patches) L.push({ x:p.x, y:p.y, bg:p.bg, c:await cv0(p.c), hole:p.hole ? await cv0(p.hole) : null }); const ph = m.photo ? await cv0(m.photo) : null; if (id !== shown) return;
+    const st = JSON.parse(m.s), F = nb.det.faces; if (!Presets.list.some(p => p.id === st.preset)) st.preset = 'none'; if (st.id) st.id.v = -1;
+    if (st.g.bgPhoto) { if (ph) { photos.set(++photoN, ph); st.g.bgPhoto = photoN; } else { delete st.g.bgPhoto; st.g.bgNew = 0; } }
+    // nhận diện lại có thể đổi thứ tự mặt: ghép theo chỗ đứng; chưa nhận diện được thì giữ nguyên, tải xong app tự ghép
+    if (!nb.det.failed) { const used = new Set(); reface(st, F.map(f => { let b = -1, q = .08; m.faces.forEach((o, i) => { const e = Math.hypot(o[0]-f[1][0], o[1]-f[1][1]); if (!used.has(i) && e < q) { q = e; b = i; } }); used.add(b); return b; })); }
+    base = nb; det = nb.det; patches = L; field = m.field || null; S = st; facePick = -1; compose(); thumbs(); busy = false; commit(); clearTimeout(keep.t); Object.assign(keep, { at:history[hpos], first:0 }); toast(det.failed && needsDet(st) ? 'Đã mở lại. Phần chỉnh mặt, da, dáng sẽ hiện khi tải xong bộ nhận diện, bạn khoan lưu nhé.' : 'Đã mở lại bản đang làm dở.');
+  } catch (e) { console.error(e); if (id !== shown) return; restore(history[hpos]); toast('Chỉ mở lại được ảnh gốc, phần đã chỉnh thì chưa.'); }
+  busy = false; seenDraft = ''; $('#draft').hidden = true; B.hidden = true; panel(); syncBar(); paint(); warm(id);
+};
+
 /* ---------- cắt xoay, ghép ảnh ---------- */
 async function cropOpen() {
   if (!src || busy || opening || working || modals) return; if (!window.Crop) { toast('Chưa tải được phần cắt ảnh. Hãy tải lại trang.'); return; }
@@ -1050,13 +1200,17 @@ function mapDet(M, w0, h0, w, h, im) {
   const seg = D.info.people ? move(det.mask.canvas) : null, o = Detect.analyse(im, faces, seg), hair = D.hair ? Detect.hairOf(im, move(D.hair), o.info, faces) : {}; o.info.people = D.info.people; o.info.weak = D.info.weak; o.info.focus = [o.info.flash[0], Math.min(.6, o.info.flash[1]+.2)]; o.info.ground = 0;
   return { faces, poses:D.poses.filter((_, i) => !D.goneP[i]).map(p => p.map(go)), ...o, ...hair };
 }
+/* xếp lại chỉnh sửa theo thứ tự mặt mới: ids[i] là số cũ của mặt i, -1 là mặt chưa có */
+function reface(st, ids, side = k => k) {
+  st.faces = ids.map(i => Object.fromEntries(Object.entries(st.faces[i] || {}).map(([k, v]) => [side(k), v])));
+  if (st.auto) { const a = st.auto, keep = {}; for (const k in a.keep) { const m = /^(\d+)_(.+)$/.exec(k); if (!m) keep[k] = 1; else ids.forEach((o, i) => { if (o === +m[1]) keep[i+'_'+m[2]] = 1; }); } a.keep = keep; a.faces = ids.map(i => a.faces[i] || {}); }
+}
 /* mang chỉnh sửa của từng khuôn mặt và nét nắn tay sang khung mới; M đổi điểm ảnh cũ thành điểm ảnh mới */
 function follow(M, w0, h0, w, h, faces) {
   const old = det.faces, used = new Set(), flip = M.a*M.d-M.b*M.c < 0;
   const ids = faces.map(f => { const lim = Shape.frame(f, w, h).fw*.5; let b = -1, m = lim; old.forEach((q, i) => { if (used.has(i) || det.gone[i]) return; const x = q[1][0]*w0, y = q[1][1]*h0, e = Math.hypot(M.a*x+M.c*y+M.e-f[1][0]*w, M.b*x+M.d*y+M.f-f[1][1]*h); if (e < m) { m = e; b = i; } }); used.add(b); return b; });
   const side = k => flip && /[a-z][LR]$/.test(k) ? k.slice(0, -1)+(k.endsWith('L') ? 'R' : 'L') : k;
-  S.faces = ids.map(i => i < 0 ? {} : Object.fromEntries(Object.entries(S.faces[i]).map(([k, v]) => [side(k), v])));
-  if (S.auto) { const a = S.auto, keep = {}; for (const k in a.keep) { const m = /^(\d+)_(.+)$/.exec(k); if (!m) keep[k] = 1; else ids.forEach((o, i) => { if (o === +m[1]) keep[i+'_'+m[2]] = 1; }); } a.keep = keep; a.faces = ids.map(i => a.faces[i] || {}); }
+  reface(S, ids, side);
   if (!field) return; const N = M.inverse(), F = field, a = w/h, G = { w:a > 1 ? FIELD : Math.round(FIELD*a), h:a > 1 ? Math.round(FIELD/a) : FIELD }; G.data = new Float32Array(G.w*G.h*2);
   for (let j = 0, o = 0; j < G.h; j++) for (let i = 0; i < G.w; i++, o += 2) { const x = (i+.5)/G.w*w, y = (j+.5)/G.h*h, d = sampleF(F, (N.a*x+N.c*y+N.e)/w0, (N.b*x+N.d*y+N.f)/h0), X = d[0]*w0, Y = d[1]*h0; G.data[o] = (M.a*X+M.c*Y)/w; G.data[o+1] = (M.b*X+M.d*Y)/h; }
   field = G;
@@ -1102,17 +1256,17 @@ async function render(type, q) {
     await new Promise(ok => setTimeout(ok, 400)); }
   throw err;
 }
-function download(file) { kept = file.at; const a = el('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); toast(`Đã lưu ảnh ${made.w} x ${made.h} vào thư mục tải về.${made.cut ? ' Máy thiếu bộ nhớ nên cỡ nhỏ hơn đã chọn.' : ''}`); }
-const canShare = f => { try { return TOUCH && !!navigator.share && !!navigator.canShare && navigator.canShare({ files:[f] }); } catch { return false; } };
+function download(file) { kept = file.at; keepSoon(0); const a = el('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); toast(`Đã lưu ảnh ${made.w} x ${made.h} vào thư mục tải về.${made.cut ? ' Máy thiếu bộ nhớ nên cỡ nhỏ hơn đã chọn.' : ''}`); }
+const canShare = f => { try { return TOUCH && !!navigator.share && !!navigator.canShare && navigator.canShare({ files:[].concat(f) }); } catch { return false; } };
 /* điện thoại: bảng chia sẻ của máy có nút lưu thẳng vào Ảnh. Máy vẽ lâu quá thì phải chạm thêm một lần */
 let shareBtn = null; const hideShare = () => { if (shareBtn) shareBtn.remove(); shareBtn = null; };
 async function deliver(file) {
   if (!canShare(file)) return 'no';
-  try { await navigator.share({ files:[file] }); return 'shared'; } catch (e) { if (e.name === 'AbortError') return 'abort'; if (e.name === 'NotAllowedError') return 'tap'; console.warn(e); return 'no'; }
+  try { await navigator.share({ files:[].concat(file) }); return 'shared'; } catch (e) { if (e.name === 'AbortError') return 'abort'; if (e.name === 'NotAllowedError') return 'tap'; console.warn(e); return 'no'; }
 }
 async function share(file, again) {
   const r = await deliver(file); if (r === 'abort') { toast('Chưa lưu ảnh. Bấm lưu lần nữa để thử lại.'); return; }
-  if (r === 'shared') { kept = file.at; toast('Đã chuyển ảnh sang mục bạn chọn.'+(made.cut ? ` Máy thiếu bộ nhớ nên ảnh ở cỡ ${made.w} x ${made.h}.` : '')); }
+  if (r === 'shared') { kept = file.at; keepSoon(0); toast('Đã chuyển ảnh sang mục bạn chọn.'+(made.cut ? ` Máy thiếu bộ nhớ nên ảnh ở cỡ ${made.w} x ${made.h}.` : '')); }
   else if (r === 'no' || again) download(file);
   else { hideShare(); $('#toast').hidden = true; shareBtn = btn('primary', 'Lưu vào Ảnh'); shareBtn.id = 'shareBtn'; shareBtn.style.cssText = 'position:absolute;left:50%;bottom:66px;transform:translateX(-50%);z-index:6;min-height:48px;padding:0 24px;box-shadow:0 8px 28px #000a';
     shareBtn.onclick = () => { hideShare(); share(file, true); }; stage.append(shareBtn); }
@@ -1170,7 +1324,7 @@ addEventListener('click', () => setTimeout(arm), true);
 addEventListener('popstate', () => { const m = document.querySelector('[aria-modal=true]'); if (!(src || m) || (WH.state && WH.state.meitan)) return;
   if (m || busy || opening || working) { if (m) m.dispatchEvent(new KeyboardEvent('keydown', { key:'Escape', bubbles:true, cancelable:true })); arm(); } else if (!$('#saveMenu').hidden) { menuOpen(false); arm(); } else if (tab) { close(true); arm(); } else toast('Bấm Quay lại lần nữa để thoát.'+(unsaved() ? ' Hãy lưu ảnh trước nếu cần.' : '')); });
 const unsaved = () => src && hpos > 0 && history[hpos] !== kept;
-addEventListener('beforeunload', e => { if (unsaved() || document.querySelector('.cg:not(.none),.ly')) { e.preventDefault(); e.returnValue = ''; } });
+addEventListener('beforeunload', e => { leaving(); if (unsaved() || document.querySelector('.cg:not(.none),.ly,.bt.busy')) { e.preventDefault(); e.returnValue = ''; } });
 panel(); syncBar();
 Detect.load().catch(e => console.warn('Chưa tải được bộ nhận diện', e));
 window.App = { IOS, get idle() { return !src && !opening && !modal(); }, setBack, openTab, close, runErase, open, render, decode, current, deliver, canShare, crop:cropOpen, get S() { return S; }, get det() { return det; }, set(o) { Object.assign(S.g, o.g || {}); S.faces.forEach(f => Object.assign(f, o.f || {})); if (o.preset) S.preset = o.preset; paint(); panel(); } };
