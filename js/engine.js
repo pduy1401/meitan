@@ -538,9 +538,11 @@ class Engine {
     this._pass('stat', A.f, sw, sh, [['uSrc', this.tex.src]]);
     blur(A, B, M);
     this._pass('ab', A.f, sw, sh, [['uSrc', M.t]], (u, gl) => gl.uniform1f(u.uEps, .0045));
-    blur(A, B, AB);
+    blur(A, B, AB); if (this.strict) this._drop('a', 'b');
     this.dirty = true;
   }
+  /* bản lưu (strict) chỉ vẽ một lần: xong bước nào trả bộ nhớ của bước đó, để lúc nén ảnh chỉ còn khung ảnh cuối */
+  _drop(...L) { const gl = this.gl; for (const n of L) { const f = this['f_'+n], t = this.tex[n]; if (f) { gl.deleteTexture(f.t); gl.deleteFramebuffer(f.f); this['f_'+n] = null; } if (t) { gl.deleteTexture(t); delete this.tex[n]; } } }
   _float(name, f) {
     const gl = this.gl; gl.activeTexture(gl.TEXTURE0); const t = this.tex[name] || (this.tex[name] = gl.createTexture()); gl.bindTexture(gl.TEXTURE_2D, t);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG16F, f.w, f.h, 0, gl.RG, gl.FLOAT, f.data); this._params(gl.TEXTURE_2D, gl.LINEAR, gl.LINEAR);
@@ -582,6 +584,7 @@ class Engine {
           if (X) { for (const k of X_KEYS) gl.uniform1f(u[k], skin[k] || 0); if (!hairOn) gl.uniform1f(u.hair, 0); gl.uniform1f(u.uCt, this.hasCt ? 1 : 0); gl.uniform1f(u.uHairLum, this.info.hairLum || .15); gl.uniform3f(u.uHairC, ...rgb(skin.hairColor || '#6b4230')); }
         });
       this.lastSkin = key; this.dirty = false; this.lastBg = this.lastBlur = this.lastPre = '';
+      if (this.strict) this._drop('mean', 'ab', 'm1', 'm2', 'tint', 'makeup', 'neck', 'fill', 'contour', 'hair');
     }
     if (bg) {
       // làm nhoè ở cỡ cố định nên bản lưu giống hệt bản xem trước
@@ -607,6 +610,7 @@ class Engine {
         mix(D, split ? 1 : 0); if (split) mix(back, 2); this.lastBg = k;
       }
     }
+    if (this.strict) this._drop('src', 'seg', 'photo', 'bgA', 'bgB', ...(bg ? ['ret'] : []));
     const ops = [...warp.body, ...warp.face].slice(0, MAX_OPS), nb = Math.min(warp.body.length, MAX_OPS);
     this.opsData.fill(0); ops.forEach((o, i) => this.opsData.set(o, i * 12));
     gl.activeTexture(gl.TEXTURE0); const t = T.ops || (T.ops = gl.createTexture()); gl.bindTexture(gl.TEXTURE_2D, t);
@@ -631,7 +635,7 @@ class Engine {
         const hs = HSL_KEYS.flat().map(k => color[k] || 0); gl.uniform1f(u.uHasHsl, hs.some(Boolean) ? 1 : 0); gl.uniform3fv(u.uHsl, hs); gl.uniform1f(u.uHasCurve, color.curve ? 1 : 0);
         gl.uniform1f(u.uLutAmt, this.hasLut ? lutAmt : 0);
       });
-    const e = this.err = this.strict ? this._errors() : 0; if (e) console.error('WebGL error', e);
+    const e = this.err = this.strict ? this._errors() : 0; if (e) console.error('WebGL error', e); if (this.strict) this._drop('ret', 'dof', 'back', ...Object.keys(T));
   }
   /* iPhone giới hạn tổng bộ nhớ canvas nên trả lại ngay */
   dispose() { const x = this.gl.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); this.canvas.width = this.canvas.height = 1; }

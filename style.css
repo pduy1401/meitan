@@ -246,7 +246,7 @@ input[type=range]::-moz-range-thumb{width:var(--thumb);height:var(--thumb);borde
 .bt-list{flex:1;min-height:0;padding:0;list-style:none;overflow:hidden auto;overscroll-behavior:contain;touch-action:pan-y}
 .bt-list li{display:flex;align-items:center;gap:12px;padding:6px 0}
 .bt-list i{flex:none;width:52px;height:52px;border-radius:12px;overflow:hidden;background:var(--fill)}
-.bt-list canvas{display:block;width:100%;height:100%}
+.bt-list :is(canvas,img){display:block;width:100%;height:100%}
 .bt-list div{min-width:0}.bt-list b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
 .bt-list span{display:block;font-size:13px;color:var(--soft)}
 .bt-list .run span{color:var(--ink)}.bt-list .bad span{color:#ff8a9f}

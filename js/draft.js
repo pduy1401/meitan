@@ -69,5 +69,33 @@ const collage = {
   fresh() { cgKeys = null; }, // thẻ khác có thể đã ghi đè: lần ghi sau phải xem lại kho
   drop:id => { cgKeys = null; return tx('readwrite', s => { const r = s.get(CG); r.onsuccess = () => { if (!r.result || r.result.id !== id) return; s.delete(cgAll()); s.delete(CG); }; }); },
 };
-window.Draft = { list, has, take, write, writeNow, clear, forget, hold, free, collage };
+
+/* ---------- ảnh làm hàng loạt đã xong mà chưa lưu (js/batch.js) ----------
+   Mỗi lượt làm một mục 'l:<id>' (tên, ảnh nhỏ, ảnh nào đã lưu), từng ảnh JPG nằm riêng ở 'p:<box>/<khoá>' nên ghi hay đọc đều mỗi lần một ảnh.
+   Mã lượt bắt đầu bằng 'lo' và dùng chung khoá hold/free với bản dở. Chừa chỗ gấp đôi để bản dở còn chỗ ghi. Để quá 7 ngày thì xoá */
+const lk = id => 'l:'+id, pk = (box, k) => `p:${box}/${k}`, LO_AGE = 7*864e5, loOk = m => m && m.v === 1 && m.id && m.box && Array.isArray(m.items) ? m : null;
+/* đọc lượt id rồi cho fn sửa trong cùng giao dịch */
+const loTx = (id, fn) => tx('readwrite', (s, out) => { const r = s.get(lk(id)); r.onsuccess = () => fn(s, loOk(r.result), out); });
+/* bỏ khỏi lượt các ảnh khớp test; hết ảnh thì bỏ luôn lượt */
+const loCut = (s, m, test, id = m.id) => { const items = m.items.filter(o => !test(o)); for (const o of m.items) if (test(o)) s.delete(pk(m.box, o.k)); if (id !== m.id || !items.length) s.delete(lk(m.id)); const w = { ...m, id, items }; if (items.length) s.put(w, lk(id)); return items.length ? w : null; };
+const batch = {
+  /* m: lượt mới nhất không thẻ nào đang dùng, n và ids: mọi lượt như thế, others: còn lượt nằm ở thẻ đang mở */
+  async list() {
+    const all = (await tx('readonly', (s, out) => { const r = s.getAll(IDBKeyRange.bound('l:', 'l:\uffff')); r.onsuccess = () => out(r.result); })).filter(loOk).map(m => ({ ...m, items:m.items.filter(o => !o.sent) })).sort((a, b) => b.at-a.at), used = await inUse(), idle = all.filter(m => !used.has(m.id));
+    const L = idle.filter(m => m.items.length && Date.now()-m.at < LO_AGE); for (const m of idle) if (!L.includes(m)) batch.drop(m.id).catch(() => {}); return { m:L[0] || null, n:L.reduce((a, m) => a+m.items.length, 0), ids:L.map(m => m.id), others:all.length > idle.length };
+  },
+  /* thêm một ảnh. had: lượt này đã có ảnh trong kho; trả false nếu lượt đó không còn (máy hoặc thẻ khác đã xoá) */
+  async add({ had, ...m }, item, blob) {
+    if (navigator.storage && navigator.storage.estimate) { const e = await navigator.storage.estimate().catch(() => null); if (e && e.quota && e.quota-e.usage < blob.size+2*SPARE) throw new Error('full'); }
+    return tx('readwrite', (s, out) => { const r = s.get(lk(m.id)); r.onsuccess = () => { const o = loOk(r.result); if (had && !o) return out(false); const box = o ? o.box : m.id; s.put(blob, pk(box, item.k)); s.put({ ...m, v:1, box, items:[...(o ? o.items : []), item] }, lk(m.id)); out(true); }; });
+  },
+  mark:(id, keys, miss) => loTx(id, (s, m) => { if (m) s.put({ ...m, miss, items:m.items.map(o => keys.includes(o.k) ? { ...o, sent:true } : o) }, lk(id)); }),
+  /* lấy lượt về cho thẻ này, đổi mã trong cùng giao dịch: hai thẻ bấm cùng lúc thì chỉ một thẻ được */
+  take:(id, to) => loTx(id, (s, m, out) => { if (m) out(loCut(s, m, o => o.sent, to)); }),
+  blob:(box, k) => tx('readonly', (s, out) => { const r = s.get(pk(box, k)); r.onsuccess = () => out(r.result); }),
+  /* bỏ ảnh đã lưu và các ảnh keys */
+  tidy:(id, keys = []) => loTx(id, (s, m) => { if (m) loCut(s, m, o => o.sent || keys.includes(o.k)); }),
+  drop:id => loTx(id, (s, m) => { if (m) loCut(s, m, () => true); }),
+};
+window.Draft = { list, has, take, write, writeNow, clear, forget, hold, free, collage, batch };
 })();

@@ -69,7 +69,7 @@ async function run(src) {
     const px = i => [p[i][0]*W, p[i][1]*H], c = px(0), r = Math.max(Shape.dist(px(7), px(8))*1.9, Shape.dist(px(11), px(12))*.62, 24);
     if (faces.some(f => Math.hypot(avg(f, 0)*W-c[0], avg(f, 1)*H-c[1]) < r*.8)) continue;
     const t = Shape.mk(512, 512), x = t.getContext('2d'); x.fillStyle = '#888'; x.fillRect(0, 0, 512, 512); x.drawImage(src, c[0]-r, c[1]-r, 2*r, 2*r, 0, 0, 512, 512);
-    const f = D.face.detect(t).faceLandmarks[0];
+    const f = D.face.detect(t).faceLandmarks[0]; t.width = 0;
     if (f) faces.push(f.map(q => [(c[0]-r+q.x*2*r)/W, (c[1]-r+q.y*2*r)/H]));
   }
   faces.sort((a, b) => avg(a, 0)-avg(b, 0));
@@ -88,7 +88,7 @@ async function run(src) {
     const found = keepPeople(seg, faces, poses, top); top.width = 0;
     { const q = seg.getContext('2d').getImageData(0, 0, seg.width, seg.height).data; let m = 0; for (let i = 1; i < q.length; i += 4) if (q[i] > 128) m++; people = found && m > q.length/4*.004; }
   }
-  res.close && res.close();
+  res.close && res.close(); im.width = sq.width = 0; // trả bộ nhớ canvas ngay, không đợi trình duyệt dọn
   const more = analyse(src, faces, seg), feet = poses.flatMap(p => [p[27], p[28]].filter(k => k[2] > .5 && k[1] < 1));
   more.info.people = people; more.info.weak = people && thin(seg, faces, W, H); more.info.focus = faces.length ? [more.info.flash[0], Math.min(.6, more.info.flash[1]+.2)] : [.5, .5]; more.info.ground = feet.length ? Math.min(1, Math.max(...feet.map(k => k[1]))+.02) : 0;
   return { faces, poses, ...more, ...hairOf(src, hair, more.info, faces) };
@@ -148,7 +148,7 @@ function thin(seg, faces, W, H) {
 /* có đủ tóc để nhuộm không, và tóc sáng tối cỡ nào */
 function hairOf(src, hair, info, faces = []) {
   if (!hair) return {}; const w = hair.width, h = hair.height, c = Shape.mk(w, h), x = c.getContext('2d', { willReadFrequently:true }); x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, w, h);
-  const d = x.getImageData(0, 0, w, h).data, m = hair.getContext('2d').getImageData(0, 0, w, h).data, L = [];
+  const d = x.getImageData(0, 0, w, h).data; c.width = 0; const m = hair.getContext('2d').getImageData(0, 0, w, h).data, L = [];
   for (let i = 0; i < d.length; i += 4) if (m[i] > 200) L.push((.299*d[i]+.587*d[i+1]+.114*d[i+2])/255);
   if (L.length < w*h*.0015) return {}; L.sort((a, b) => a-b); info.hairLum = L[L.length>>1];
   // kênh G: độ sáng tóc của người gần nhất, để hai người khác màu tóc không dùng chung một mức
@@ -161,7 +161,7 @@ function hairOf(src, hair, info, faces = []) {
 function analyse(src, faces, seg) {
   const k = Math.min(1, 900/Math.max(src.width, src.height)), c = Shape.mk(src.width*k, src.height*k), x = c.getContext('2d', { willReadFrequently: true });
   x.drawImage(src, 0, 0, c.width, c.height);
-  const W = c.width, H = c.height, d = x.getImageData(0, 0, W, H).data, L = i => (.299*d[i]+.587*d[i+1]+.114*d[i+2])/255;
+  const W = c.width, H = c.height, d = x.getImageData(0, 0, W, H).data; c.width = 0; const L = i => (.299*d[i]+.587*d[i+1]+.114*d[i+2])/255;
   let mean = 0, n = 0; for (let i = 0; i < d.length; i += 64) { mean += L(i); n++; } mean /= n;
   let sd; const S = seg && { d: seg.getContext('2d').getImageData(0, 0, seg.width, seg.height).data, w: seg.width, h: seg.height };
   const segAt = (u, v) => { if (!S) return 0; const a = Math.min(S.w-1, Math.max(0, u*S.w|0)), b = Math.min(S.h-1, Math.max(0, v*S.h|0)); return S.d[(b*S.w+a)*4]/255; };
