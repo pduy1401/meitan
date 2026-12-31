@@ -1040,7 +1040,7 @@ async function fromP3(file, bmp) {
 /* chừa chỗ cho phần chân kéo dài và giới hạn bộ nhớ đồ hoạ */
 const fitIn = (W, H) => { const M = engine.maxTex; return Math.min(1, M/W, (M > 8192 ? M/1.65 : M)/H, Math.sqrt(MAX_IN/(W*H))); };
 async function open(file, again) { // again: đang mở lại bản dở, chưa xoá bản đã giữ
-  if (!file) return; const id = ++loadId, B = $('#busy'); let bmp, err;
+  if (!file || parked) return; const id = ++loadId, B = $('#busy'); let bmp, err;
   opening++; if (!working) { B.textContent = 'Đang mở ảnh…'; B.hidden = false; } panel(); syncBar();
   try { bmp = await decode(file, () => { if (id === loadId) { $('#busy').textContent = 'Đang đọc ảnh iPhone…'; $('#busy').hidden = false; } }); } catch (e) { console.error(e); err = e; }
   opening--; panel(); syncBar();
@@ -1048,7 +1048,8 @@ async function open(file, again) { // again: đang mở lại bản dở, chưa 
   B.textContent = opening ? 'Đang mở ảnh…' : working && err ? 'Đang xoá…' : doing; B.hidden = !busy && !opening && !(working && err);
   if (err) { toast(err.message === 'heic-net' ? 'Chưa tải được bộ đọc ảnh iPhone. Kiểm tra mạng rồi thử lại.' : 'Không đọc được tệp này. App nhận ảnh HEIC, JPG, PNG và WebP.'); return; }
   $('#toast').hidden = true; fileName = (file.name || 'anh').replace(/\.[^.]+$/, '');
-  try { engine = engine || new Engine(cv); } catch (e) { console.error(e); toast(e.message); return; }
+  // vừa tải lại trang thì máy có thể chưa trả xong bộ xử lý ảnh của trang cũ: đợi rồi thử lại vài lần
+  for (let i = 0; !engine; i++) try { engine = new Engine(cv); } catch (e) { if (!resuming || i > 7) { console.error(e); if (!opening && !busy) B.hidden = true; toast(e.message); return; } B.textContent = 'Đang mở lại ảnh của bạn…'; B.hidden = false; await new Promise(r => setTimeout(r, 300+i*200)); if (id < shown || id !== loadId) { drop(bmp); return; } }
   const W0 = bmp.width, H0 = bmp.height, big = bmp.big || [W0, H0], k = fitIn(W0, H0); keepNew(file, again);
   dropStroke0(); const gone = [...history]; if (base) gone.push({ base, patches }, { base:origin, patches:[] }); history = []; hpos = -1; entry = entry0 = base = origin = null; patches = []; purge(gone); freeComp(); hideShare();
   const f = bmp.big && k > .999 ? bmp : toCanvas(bmp, Math.max(W0, H0)*k); base = origin = { full0:f, src0:toCanvas(f, PREVIEW), big:f.width < big[0]-1 ? big : null }; if (f !== bmp) drop(bmp);
@@ -1093,7 +1094,7 @@ async function detect(im, id) { try { await models(id); return id === shown ? aw
 /* tính sẵn vùng viền từng khuôn mặt lúc rảnh, để lần kéo Má đầu tiên không khựng */
 function warm(id) { const B = base; const pre = () => { if (id !== shown) return; if (live) setTimeout(pre, 800); else engine.warm(['retouchX','bgpre','bokeh','bgmix']); }; setTimeout(pre, 500); B.det.faces.forEach((f, i) => setTimeout(() => { if (id === shown && B === base && !stroke && !live) Shape.edgeField(B.det.faces, B.det.faces.map((_, j) => j === i ? { slim:.01 } : {}), src.width, src.height, skinMap(), det.hair); }, 300+i*250)); }
 /* mở ảnh mới từ nút, kéo thả hoặc dán: hỏi trước khi bỏ các chỉnh sửa đang có */
-function openNew(f) { if (!f || modal()) return; if (src && (unsaved() || working || live) && !confirm('Mở ảnh mới? Các chỉnh sửa trên ảnh này sẽ mất.')) return; return open(f); }
+function openNew(f) { if (!f || modal() || parked) return; if (src && (unsaved() || working || live) && !confirm('Mở ảnh mới? Các chỉnh sửa trên ảnh này sẽ mất.')) return; return open(f); }
 
 /* ---------- bản đang làm dở (js/draft.js) ----------
    Điện thoại hay đóng trang khi chuyển app. Ảnh và bước đang chỉnh được giữ trong máy: ghi sau mỗi lần chỉnh một chút, chỉnh liên tục thì cũng không quá vài giây, và khi rời trang.
@@ -1110,18 +1111,23 @@ function keepNew(file, id) {
   const old = id ? [] : [...new Set([keep.id, seenDraft])]; if (id && keep.id && keep.id !== id) old.push(keep.id); clearTimeout(keep.t); keep.seq++;
   Object.assign(keep, { id:id || uid(), file, at:null, bad:0, retry:0, told:false, first:0, thumb:'' }); Draft.hold(keep.id); for (const q of old) if (q) dropDraft(q); if (!id) { seenDraft = ''; $('#draft').hidden = true; }
 }
-async function encoded(c, type) { if (blobOf.has(c)) return; const b = await new Promise(ok => c.toBlob(ok, type, 1)); if (!b) throw new Error('toBlob'); blobOf.set(c, b); keyOf.set(c, uid()); }
+/* exact: canvas nào khớp từng điểm ảnh với tệp đã nén. sure: cần khớp (lúc cập nhật app), nên nén lại bằng PNG */
+const exact = new WeakSet();
+async function encoded(c, type, sure) { if (blobOf.has(c) && (!sure || exact.has(c))) return; if (sure) type = 'image/png'; const b = await new Promise(ok => c.toBlob(ok, type, 1)); if (!b) throw new Error('toBlob'); blobOf.set(c, b); keyOf.set(c, uid()); if (type === 'image/png') exact.add(c); }
 function keepThumb() { if (before && keep.thumb) return keep.thumb; const n = 144, m = Math.min(cv.width, cv.height), c = Shape.mk(n, n), x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; for (const s of dc.hidden ? [cv] : [cv, dc]) x.drawImage(s, (cv.width-m)/2, (cv.height-m)/2, m, m, 0, 0, n, n); return keep.thumb = c.toDataURL('image/jpeg', .8); }
 /* các canvas mà bước H cần giữ */
 function picsOf(H) { const ph = photos.get(photoOf(H.s)), L = H.base === origin ? [] : [[H.base.full0, 'image/jpeg']]; if (ph) L.push([ph, 'image/jpeg']); for (const p of H.patches) { L.push([p.c, 'image/png']); if (p.hole) L.push([p.hole, 'image/png']); } return L; }
 /* gói bước H lại để ghi; mọi canvas phải nén xong từ trước */
-function pack(H, lay) {
-  const parts = [['file', keep.file]], put = c => { parts.push([keyOf.get(c), blobOf.get(c)]); return keyOf.get(c); }, ph = photos.get(photoOf(H.s)); let s = H.s;
+function pack(H, lay, up, past) {
+  const parts = [['file', keep.file]], put = c => { const k = keyOf.get(c); if (!parts.some(p => p[0] === k)) parts.push([k, blobOf.get(c)]); return k; }, one = f => { const M = new Map(); return o => { if (!M.has(o)) M.set(o, f(o)); return M.get(o); }; };
+  // các bước dùng chung ảnh gốc hay mảnh vá thì trỏ vào cùng một mục, mở lại vẫn còn chung
+  const baseIn = one(b => ({ k:b === origin ? null : put(b.full0), big:b.big, faces:b.det.faces.map(f => [f[1][0], f[1][1]]) })), setIn = one(L => L.map(p => ({ x:p.x, y:p.y, bg:p.bg, c:put(p.c), hole:p.hole ? put(p.hole) : null }))), photoIn = q => { const ph = photos.get(photoOf(q)); return ph ? put(ph) : null; }; let s = H.s;
   if (lay) { const q = JSON.parse(s); q.layers = lay.items; if (lay.items.length) q.layZ = knots(); else delete q.layZ; s = JSON.stringify(q); }
-  return [{ id:keep.id, name:fileName, s, field:H.field, big:H.base.big, thumb:keepThumb(), at:Date.now(), faces:H.base.det.faces.map(f => [f[1][0], f[1][1]]), base:H.base === origin ? null : put(H.base.full0), photo:ph ? put(ph) : null, patches:H.patches.map(p => ({ x:p.x, y:p.y, bg:p.bg, c:put(p.c), hole:p.hole ? put(p.hole) : null })) }, parts];
+  const b = baseIn(H.base), P = past && { first:past.first, at:past.at, steps:past.steps.map(h => ({ s:h.s, field:h.field, base:baseIn(h.base), patches:setIn(h.patches), photo:photoIn(h.s) })) };
+  return [{ ...(up || {}), ...(P ? { past:P } : {}), id:keep.id, name:fileName, s, field:H.field, big:b.big, thumb:keepThumb(), at:Date.now(), faces:b.faces, base:b.k, photo:photoIn(H.s), patches:setIn(H.patches) }, parts];
 }
 async function keepNow(now) {
-  now = now === true; clearTimeout(keep.t); const H = history[hpos]; if (!src || !H) return; const lay = window.Layers && Layers.current(), at = lay ? lay.at : H, id = keep.id;
+  now = now === true; clearTimeout(keep.t); if (parked) return; const H = history[hpos]; if (!src || !H) return; const lay = window.Layers && Layers.current(), at = lay ? lay.at : H, id = keep.id;
   if (!lay && !unsaved()) { keep.first = 0; if (keep.at || keep.on) { keep.at = null; keep.seq++; await dropDraft(id); } return; }
   if (at === keep.at) { keep.first = 0; return; }
   if (now) { if (!picsOf(H).some(([c]) => !blobOf.has(c))) { try { const w = Draft.writeNow(...pack(H, lay)); if (w) { const n = ++keep.seq; w.then(() => kept1(id, n, at), () => { if (id === keep.id) keepIn(1000); }); return; } } catch (e) { console.warn(e); } } }
@@ -1141,38 +1147,85 @@ function keepFail(e) {
   console.warn('Chưa giữ được bản đang làm dở', e); keep.first = 0; if (++keep.bad > 1) keep.retry = Date.now()+KEEP_AGAIN; keepIn(keep.bad > 1 ? KEEP_AGAIN : 1500);
   if (keep.bad > 1 && !keep.told && !document.hidden && !modal() && (e.message === 'full' || e.name === 'QuotaExceededError')) { keep.told = true; toast('Máy sắp hết chỗ nên app chưa giữ được bản đang làm dở. Bạn nhớ lưu ảnh nhé.'); }
 }
-const leaving = () => { if (!src) return; if ((pend || live) && !stroke && !busy && !opening && !working && !saving) commit(); keepNow(true); };
+const leaving = () => { if (!src || parked) return; if ((pend || live) && !stroke && !busy && !opening && !working && !saving) commit(); keepNow(true); };
 document.addEventListener('visibilitychange', () => { if (document.hidden) leaving(); else if (src) keepCheck(); else showDraft(); }); addEventListener('pagehide', leaving); addEventListener('pageshow', e => { if (e.persisted) { if (src) keepCheck(); else showDraft(); } });
 /* quay lại trang mà bản đã ghi không còn (thẻ khác hay máy đã xoá) thì ghi lại */
 async function keepCheck() { const { id, at } = keep; if (!at) return keepSoon(); try { if (!await Draft.has(id) && id === keep.id && at === keep.at) { keep.at = null; Draft.forget(id); keepSoon(); } } catch (e) { console.warn(e); } }
 /* màn hình đầu: mời mở lại. Vừa tải lại trang thì trang cũ có thể chưa kịp trả bản của nó, nên xem lại vài lần */
-let seenDraft = '', seenT = 0;
+let seenDraft = '', seenT = 0, resuming = false;
 async function showDraft(n = 0) {
-  clearTimeout(seenT); if (src || opening || $('#draftGo').disabled) return; let L; try { L = await Draft.list(); } catch (e) { console.warn(e); return; } if (src || opening || $('#draftGo').disabled) return;
+  clearTimeout(seenT); if (src || opening || resuming || $('#draftGo').disabled) return; let L; try { L = await Draft.list(); } catch (e) { console.warn(e); return; } if (src || opening || $('#draftGo').disabled) return;
   const m = L.m; if (L.others && n < 4) seenT = setTimeout(showDraft, 400*2**n, n+1); seenDraft = m ? m.id : ''; $('#draft').hidden = !m; if (!m) return;
   const t = new Date(m.at), z = n => String(n).padStart(2, '0'); $('#draft img').src = m.thumb; $('#draftAt').textContent = `Lúc ${z(t.getHours())}:${z(t.getMinutes())} ngày ${t.getDate()}/${t.getMonth()+1}.`;
 }
-showDraft();
 $('#draftDel').onclick = async () => { if (!confirm('Xoá bản đang làm dở? Ảnh gốc trong máy vẫn còn.')) return; $('#draft').hidden = true; await dropDraft(seenDraft); seenDraft = ''; toast('Đã xoá bản đang làm dở.'); showDraft(); };
 /* phần chỉnh phải có bộ nhận diện mới vẽ được */
 const needsDet = st => st.g.bgNew > 0 || st.faces.some(f => Object.values(f).some(Boolean)) || TABS.some(t => /^(face|skin|makeup|hair|body)$/.test(t.id) && t.subs.some(q => q[1].some(o => o.k && st.g[o.k])));
-$('#draftGo').onclick = async () => {
-  if (src || opening) return; let D = null; const to = uid(); $('#draftGo').disabled = true; try { await Draft.hold(to); D = await Draft.take(seenDraft, to); } catch (e) { console.warn(e); } $('#draftGo').disabled = false;
+$('#draftGo').onclick = () => reopen(seenDraft);
+/* up: vừa cập nhật xong, tự mở lại đúng ảnh, đúng mục đang làm */
+async function reopen(from, up) {
+  if (src || opening) return; let D = null; const to = uid(); $('#draftGo').disabled = true; try { await Draft.hold(to); D = await Draft.take(from, to); } catch (e) { console.warn(e); } $('#draftGo').disabled = false;
   if (!D) { Draft.free(to); toast('Chưa mở lại được bản này. Hãy chọn lại ảnh.'); showDraft(); return; } seenDraft = to; if (src || opening) { Draft.free(to); return; }
-  const { m, blobs } = D, n = loadId, cv0 = async (k, type) => { const i = await createImageBitmap(blobs[k]), c = Shape.mk(i.width, i.height); c.getContext('2d', { willReadFrequently:true }).drawImage(i, 0, 0); drop(i); blobOf.set(c, blobs[k]); keyOf.set(c, k); return c; };
+  const { m, blobs } = D, n = loadId, cv0 = async (k, type) => { const i = await createImageBitmap(blobs[k]), c = Shape.mk(i.width, i.height); c.getContext('2d', { willReadFrequently:true }).drawImage(i, 0, 0); drop(i); blobOf.set(c, blobs[k]); keyOf.set(c, k); exact.add(c); return c; };
   await open(blobs.file, to); if (keep.id !== to) Draft.free(to); if (loadId !== n+1 || shown !== loadId || busy) return;
-  const id = shown, B = $('#busy'); fileName = m.name; busy = true; B.textContent = 'Đang mở lại bản đang làm dở…'; B.hidden = false; panel(); syncBar();
+  const id = shown, B = $('#busy'), ui = up && m.ui; let ok = false; fileName = m.name; busy = true; B.textContent = 'Đang mở lại bản đang làm dở…'; B.hidden = false; panel(); syncBar();
   try {
-    let nb = base; if (m.base) { const f = await cv0(m.base); nb = { full0:f, src0:toCanvas(f, PREVIEW), big:m.big, mask:null }; nb.det = base.det.failed ? { faces:[], poses:[], failed:true, ...Detect.analyse(nb.src0, [], null) } : await detect(nb.src0, id); }
-    const L = []; for (const p of m.patches) L.push({ x:p.x, y:p.y, bg:p.bg, c:await cv0(p.c), hole:p.hole ? await cv0(p.hole) : null }); const ph = m.photo ? await cv0(m.photo) : null; if (id !== shown) return;
-    const st = JSON.parse(m.s), F = nb.det.faces; if (!Presets.list.some(p => p.id === st.preset)) st.preset = 'none'; if (st.id) st.id.v = -1;
-    if (st.g.bgPhoto) { if (ph) { photos.set(++photoN, ph); st.g.bgPhoto = photoN; } else { delete st.g.bgPhoto; st.g.bgNew = 0; } }
-    // nhận diện lại có thể đổi thứ tự mặt: ghép theo chỗ đứng; chưa nhận diện được thì giữ nguyên, tải xong app tự ghép
-    if (!nb.det.failed) { const used = new Set(); reface(st, F.map(f => { let b = -1, q = .08; m.faces.forEach((o, i) => { const e = Math.hypot(o[0]-f[1][0], o[1]-f[1][1]); if (!used.has(i) && e < q) { q = e; b = i; } }); used.add(b); return b; })); }
-    base = nb; det = nb.det; patches = L; field = m.field || null; S = st; facePick = -1; compose(); thumbs(); busy = false; commit(); clearTimeout(keep.t); Object.assign(keep, { at:history[hpos], first:0 }); toast(det.failed && needsDet(st) ? 'Đã mở lại. Phần chỉnh mặt, da, dáng sẽ hiện khi tải xong bộ nhận diện, bạn khoan lưu nhé.' : 'Đã mở lại bản đang làm dở.');
+    // bản dở thường chỉ có bước đang đứng; bản cất lúc cập nhật có thêm các bước khác, mỗi bước có thể có ảnh gốc riêng
+    const P = m.past || { first:false, at:0, steps:[{ s:m.s, field:m.field || null, base:{ k:m.base, big:m.big, faces:m.faces }, patches:m.patches, photo:m.photo }] }, bases = new Map(), sets = new Map(), pics = new Map(), nums = new Map(), pic = async k => { if (!pics.has(k)) pics.set(k, await cv0(k)); return pics.get(k); };
+    for (const h of P.steps) {
+      if (!bases.has(h.base)) { const q = h.base; let nb = origin; if (q.k) { const f = await pic(q.k); nb = { full0:f, src0:toCanvas(f, PREVIEW), big:q.big, mask:null }; nb.det = origin.det.failed ? { faces:[], poses:[], failed:true, ...Detect.analyse(nb.src0, [], null) } : await detect(nb.src0, id); if (id !== shown) return; }
+        // nhận diện lại có thể đổi thứ tự mặt: ghép theo chỗ đứng; chưa nhận diện được thì giữ nguyên, tải xong app tự ghép
+        const used = new Set(), ids = nb.det.failed ? null : nb.det.faces.map(f => { let b = -1, d = .08; q.faces.forEach((o, i) => { const e = Math.hypot(o[0]-f[1][0], o[1]-f[1][1]); if (!used.has(i) && e < d) { d = e; b = i; } }); used.add(b); return b; }); bases.set(q, { nb, ids }); }
+      if (!sets.has(h.patches)) { const L = []; for (const p of h.patches) L.push({ x:p.x, y:p.y, bg:p.bg, c:await pic(p.c), hole:p.hole ? await pic(p.hole) : null }); sets.set(h.patches, L); }
+      if (h.photo && !nums.has(h.photo)) { photos.set(++photoN, await pic(h.photo)); nums.set(h.photo, photoN); } if (id !== shown) return;
+    }
+    const n0 = P.first ? 0 : 1, e0 = ui && ui.entry >= 0 ? P.steps[ui.entry] : null, who = e0 && bases.get(e0.base).ids; // mục Ảnh thẻ đang mở dở: nhớ tiếp khung và người đã chọn
+    const fit = h => { const st = JSON.parse(h.s), { ids } = bases.get(h.base); if (!Presets.list.some(p => p.id === st.preset)) st.preset = 'none';
+      if (st.id) { if (!e0 || st.id.v !== ui.visit) st.id.v = -1; else if (who && st.id.who >= 0) { st.id.who = who.indexOf(st.id.who); if (st.id.who < 0) st.id.v = -1; } }
+      if (st.g.bgPhoto) { if (h.photo) st.g.bgPhoto = nums.get(h.photo); else { delete st.g.bgPhoto; st.g.bgNew = 0; } } if (ids) reface(st, ids); return JSON.stringify(st); };
+    const steps = P.steps.map(h => ({ s:fit(h), field:h.field, patches:sets.get(h.patches), base:bases.get(h.base).nb })), H = steps[P.at], st = JSON.parse(H.s); history = n0 ? [history[0], ...steps] : steps; hpos = n0+P.at;
+    base = H.base; det = base.det; patches = H.patches; field = H.field; S = st; facePick = -1;
+    compose(); thumbs(); busy = false; commit(); if (m.saved) kept = history[hpos]; ok = true; clearTimeout(keep.t); Object.assign(keep, { at:history[hpos], first:0 }); toast(det.failed && needsDet(st) ? 'Đã mở lại. Phần chỉnh mặt, da, dáng sẽ hiện khi tải xong bộ nhận diện, bạn khoan lưu nhé.' : up ? 'Đã cập nhật, ảnh của bạn vẫn còn đây.' : 'Đã mở lại bản đang làm dở.');
   } catch (e) { console.error(e); if (id !== shown) return; restore(history[hpos]); toast('Chỉ mở lại được ảnh gốc, phần đã chỉnh thì chưa.'); }
   busy = false; seenDraft = ''; $('#draft').hidden = true; B.hidden = true; panel(); syncBar(); paint(); warm(id);
-};
+  if (ok && ui) try { // mục đang mở, chỗ đang phóng to
+    for (const k in ui.sub) { const T = TABS.find(t => t.id === k); if (T && ui.sub[k] < (T.subs ? T.subs.length : 1)) sub[k] = ui.sub[k]; } Object.assign(cur, ui.cur); if (GROUPS.includes(ui.group)) group = ui.group; saveSize = ui.size || 0;
+    // không cất được bước lúc mở mục thì để mục đóng, vì nút X không còn chỗ để trả về
+    const e = ui.entry >= 0 && history[ui.entry+(m.past.first ? 0 : 1)]; if (e && TABS.some(t => t.id === ui.tab)) { openTab(ui.tab); visit = ui.visit; entry0 = e; entry = history.indexOf(e) > hpos ? history[hpos] : e; panel(); } else visit = ui.visit; Object.assign(view, ui.view); layout();
+  } catch (e) { console.error(e); tab = ''; panel(); layout(); }
+}
+
+/* ---------- cập nhật app giữa chừng (js/update.js) ----------
+   Trước khi tải lại trang: cất ảnh, bước chỉnh và mục đang mở vào kho, chờ ghi xong hẳn. Mở lại xong thì trang mới tự lấy về */
+const UP = 'meitan-up'; let parked = false, letGo = false;
+/* lý do chưa cập nhật được lúc này; rỗng là được */
+const notNow = () => saving ? 'Đang lưu ảnh. Lưu xong rồi hãy cập nhật nhé.' : document.querySelector('.bt') ? 'Bạn đóng màn áp cho nhiều ảnh trước, rồi hãy cập nhật nhé.' : modal() ? 'Bạn đóng màn đang mở trước, rồi hãy cập nhật nhé.' : working ? 'App đang xử lý ảnh. Đợi xong rồi hãy cập nhật nhé.' : busy || opening || resuming ? 'Ảnh đang mở. Đợi xong rồi hãy cập nhật nhé.' : naming != null ? 'Bạn lưu hoặc huỷ tên công thức trước, rồi hãy cập nhật nhé.' : '';
+/* các bước cất kèm để hoàn tác, làm lại và nút X vẫn dùng tiếp. Bước chỉ dùng ảnh đã có sẵn thì không tốn thêm gì; bước cần thêm ảnh (trước lần cắt thứ hai trở đi) thì có hạn mức.
+   Luôn cất bước lúc mở mục (entry0). slim: máy chật, chỉ cất bước không cần thêm ảnh */
+const PAST_PX = PHONE ? 8e6 : 40e6, PAST_BASES = 3, PAST_FIELDS = 8;
+function pastOf(slim) {
+  const H = history[hpos], C = entry0 && !history.includes(entry0) ? [entry0, ...history] : history, at = C.indexOf(H), have = new Set(), bases = new Set([origin]), F = new Set(), use = new Set(); let room = PAST_PX;
+  const add = (h, must) => { const L = picsOf(h).map(q => q[0]).filter(c => !have.has(c)), n = L.reduce((a, c) => a+c.width*c.height, 0); if (use.has(h)) return;
+    if (!must && ((n && (slim || n > room)) || (!bases.has(h.base) && bases.size > PAST_BASES) || (!F.has(h.field) && F.size >= PAST_FIELDS))) return;
+    if (h !== H) room -= n; for (const c of L) have.add(c); bases.add(h.base); F.add(h.field); use.add(h); };
+  add(H, true); if (entry0) add(entry0, !slim); for (let i = at-1; i >= 0; i--) add(C[i]); for (let i = at+1; i < C.length; i++) add(C[i]);
+  const steps = C.filter(h => use.has(h)); return { first:use.has(C[0]), at:steps.indexOf(H), entry:entry0 ? steps.indexOf(entry0) : -1, steps };
+}
+/* trả true khi đã cất xong, từ lúc đó không cho sửa nữa; false: máy không giữ được ảnh */
+async function park() {
+  if (!src) { try { sessionStorage.setItem(UP, '-'); } catch {} parked = busy = $('#empty').inert = $('#toast').hidden = true; $('#busy').textContent = 'Đang cập nhật…'; $('#busy').hidden = false; panel(); syncBar(); return true; } // chờ bản mới có thể mất vài giây: chưa cho mở ảnh kẻo tải lại là mất
+  dropStroke(); pts.clear(); if (pend || live) commit(); setBefore(false); menuOpen(false); hideShare();
+  const H = history[hpos], id = keep.id, B = $('#busy'); parked = busy = true; clearTimeout(keep.t); const n = ++keep.seq; B.textContent = 'Đang giữ ảnh của bạn…'; B.hidden = false; panel(); syncBar(); let t;
+  try {
+    const ui = JSON.parse(JSON.stringify({ tab, sub, cur, group, size:saveSize, visit, view }));
+    const store = async sure => { const past = pastOf(!sure); for (const h of past.steps) for (const [c, type] of picsOf(h)) await encoded(c, type, sure); return n === keep.seq && await Draft.write(...pack(H, null, { up:Date.now(), ui:{ ...ui, entry:past.entry }, saved:H === kept }, past), () => n !== keep.seq) && Draft.has(id); };
+    const put = store(true).catch(e => { console.warn('Giữ ảnh ở dạng nhẹ hơn', e); for (const h of [...history, H]) for (const [c, type] of picsOf(h)) if (type !== 'image/png') { blobOf.delete(c); exact.delete(c); } return store(); });
+    if (!await Promise.race([put, new Promise((_, no) => { t = setTimeout(() => no(new Error('slow')), 25000); })])) throw new Error('draft');
+    sessionStorage.setItem(UP, id); Object.assign(keep, { at:H, bad:0, retry:0, first:0 }); B.textContent = 'Đang cập nhật…'; return true;
+  } catch (e) { console.warn('Chưa cập nhật được', e); unpark(); return false; } finally { clearTimeout(t); }
+}
+/* không cập nhật nữa: về lại như thường */
+function unpark() { try { sessionStorage.removeItem(UP); } catch {} if (!parked) return; keep.seq++; parked = busy = letGo = $('#empty').inert = false; $('#busy').hidden = true; panel(); syncBar(); draw(); keepSoon(); }
 
 /* ---------- cắt xoay, ghép ảnh ---------- */
 async function cropOpen() {
@@ -1327,8 +1380,11 @@ addEventListener('click', () => setTimeout(arm), true);
 addEventListener('popstate', () => { const m = document.querySelector('[aria-modal=true]'); if (!(src || m) || (WH.state && WH.state.meitan)) return;
   if (m || busy || opening || working) { if (m) m.dispatchEvent(new KeyboardEvent('keydown', { key:'Escape', bubbles:true, cancelable:true })); arm(); } else if (!$('#saveMenu').hidden) { menuOpen(false); arm(); } else if (tab) { close(true); arm(); } else toast('Bấm Quay lại lần nữa để thoát.'+(unsaved() ? ' Hãy lưu ảnh trước nếu cần.' : '')); });
 const unsaved = () => src && hpos > 0 && history[hpos] !== kept;
-addEventListener('beforeunload', e => { leaving(); if (unsaved() || document.querySelector('.cg:not(.none),.ly,.bt.busy')) { e.preventDefault(); e.returnValue = ''; } });
+addEventListener('beforeunload', e => { if (letGo) return; leaving(); if (unsaved() || document.querySelector('.cg:not(.none),.ly,.bt.busy')) { e.preventDefault(); e.returnValue = ''; } });
 panel(); syncBar();
 Detect.load().catch(e => console.warn('Chưa tải được bộ nhận diện', e));
-window.App = { IOS, get idle() { return !src && !opening && !modal(); }, setBack, openTab, close, runErase, open, render, decode, current, deliver, canShare, crop:cropOpen, get S() { return S; }, get det() { return det; }, set(o) { Object.assign(S.g, o.g || {}); S.faces.forEach(f => Object.assign(f, o.f || {})); if (o.preset) S.preset = o.preset; paint(); panel(); } };
+{ let id = ''; try { id = sessionStorage.getItem(UP) || ''; sessionStorage.removeItem(UP); } catch {} // xoá ngay: hỏng giữa chừng thì lần sau mở như thường, không lặp
+  if (id && id !== '-') { resuming = true; $('#empty').hidden = true; $('#busy').textContent = 'Đang mở lại ảnh của bạn…'; $('#busy').hidden = false; reopen(id, true).catch(e => console.error(e)).finally(() => { resuming = false; if (!src && !opening) { $('#empty').hidden = false; $('#busy').hidden = true; showDraft(); } }); }
+  else { showDraft(); if (id) toast('Đã cập nhật.'); } }
+window.App = { IOS, get idle() { return !src && !opening && !resuming && !modal(); }, get hands() { return !!(stroke || pts.size || live || pend || keep.down || busy || opening || working || saving || modal()); }, notNow, park, unpark, letGo() { letGo = true; }, get dirty() { return !!unsaved(); }, say:toast, menu:menuOpen, setBack, openTab, close, runErase, open, render, decode, current, deliver, canShare, crop:cropOpen, get S() { return S; }, get det() { return det; }, set(o) { Object.assign(S.g, o.g || {}); S.faces.forEach(f => Object.assign(f, o.f || {})); if (o.preset) S.preset = o.preset; paint(); panel(); } };
 })();

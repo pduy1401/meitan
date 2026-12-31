@@ -3,9 +3,9 @@
    Thư viện và mô hình có số phiên bản cố định: dùng bản đã lưu trước. Ngoài hai loại này không lưu gì. */
 'use strict';
 // đổi tệp của app thì phải tăng OWN; LIB chỉ tăng khi đổi thư viện, để máy khỏi tải lại mô hình
-const OWN = 'meitan-app-v12', LIB = 'meitan-lib-v1', ROOT = new URL('./', self.location).href;
+const OWN = 'meitan-app-v13', LIB = 'meitan-lib-v1', ROOT = new URL('./', self.location).href;
 const FILES = ['', 'style.css', 'collage.css', 'crop.css', 'layers.css', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png',
-  ...['engine', 'presets', 'shape', 'detect', 'erase', 'spots', 'idphoto', 'collage', 'crop', 'layers', 'draft', 'batch', 'app', 'ui'].map(n => `js/${n}.js`)];
+  ...['engine', 'presets', 'shape', 'detect', 'erase', 'spots', 'idphoto', 'collage', 'crop', 'layers', 'draft', 'batch', 'app', 'ui', 'update'].map(n => `js/${n}.js`)];
 // giữ khớp với CDN, M trong js/detect.js và HEIC trong js/app.js
 const LIBS = ['https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/', 'https://cdn.jsdelivr.net/npm/heic-to@1.6.7/', 'https://storage.googleapis.com/mediapipe-models/'];
 // phần luôn cần để nhận diện khuôn mặt: trang tải lần đầu khi worker chưa chạy nên phải lưu riêng
@@ -27,7 +27,9 @@ async function lib(e, url) {
   let r; try { r = await fetch(url, { mode:'cors', credentials:'omit' }); } catch { return fetch(e.request); }
   if (r.status === 200) e.waitUntil(keep(LIB, url, r.clone())); return r;
 }
-self.addEventListener('message', e => { if (e.data === 'go') return void self.skipWaiting(); if (e.data === 'core') e.waitUntil((async () => { for (const u of CORE) if (!await caches.match(u, { cacheName:LIB })) try { const r = await fetch(u, { mode:'cors', credentials:'omit' }); if (r.status === 200) await keep(LIB, u, r); } catch {} })()); });
+// 'stop': sắp đổi sang bản mới thì ngừng tải ngầm, vì bản mới phải đợi việc này xong mới thay được; bản mới tự tải phần còn thiếu
+const halt = new AbortController();
+self.addEventListener('message', e => { if (e.data === 'stop') return void halt.abort(); if (e.data === 'go') return void self.skipWaiting(); if (e.data === 'ver') return void (e.ports[0] && e.ports[0].postMessage(OWN)); if (e.data === 'core') e.waitUntil((async () => { for (const u of CORE) if (!halt.signal.aborted && !await caches.match(u, { cacheName:LIB })) try { const r = await fetch(u, { mode:'cors', credentials:'omit', signal:halt.signal }); if (r.status === 200) await keep(LIB, u, r); } catch {} })()); });
 self.addEventListener('fetch', e => {
   const q = e.request, url = q.url; if (q.method !== 'GET' || q.headers.has('range')) return;
   if (LIBS.some(p => url.startsWith(p))) return e.respondWith(lib(e, url));

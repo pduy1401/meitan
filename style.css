@@ -43,6 +43,18 @@ header svg{width:22px;height:22px;stroke-width:1.7}
 #saveMenu .pill{min-width:44px}
 #saveMenu>button{background:none;text-align:left;min-height:46px;border-radius:12px}
 
+/* có bản mới: máy tính nằm trong thanh trên; điện thoại đứng nằm thành hàng riêng dưới thanh trên nên không che ảnh hay nút nào */
+#upd{display:flex;align-items:center;gap:2px;order:1;margin-left:auto}
+.mid{order:2}.save{order:3}
+@media (min-width:600px){header:has(#upd:not([hidden])) .mid{margin-left:0}}
+#upd button{font-size:13px;padding:0 14px}#updGo{color:var(--accent)}#updNo{background:none;color:var(--soft);font-weight:400}
+#empty .ver{background:none;color:var(--soft);font-size:13px;font-weight:400;flex:none}
+#saveMenu>.ver{color:var(--soft);font-size:13px;font-weight:400;border-top:1px solid var(--line);border-radius:0 0 12px 12px}
+@media (max-width:599px){
+  body:not(:has(#view[hidden])) header:has(#upd:not([hidden])){position:relative;padding-bottom:50px}
+  body:not(:has(#view[hidden])) #upd{position:absolute;inset:auto 0 3px;justify-content:center;margin:0}
+}
+
 /* khung chính: ảnh ở trên, bảng công cụ ở dưới */
 main{flex:1;min-height:0;display:flex;flex-direction:column}
 .work{flex:1;min-width:0;min-height:0;position:relative;overflow:hidden}

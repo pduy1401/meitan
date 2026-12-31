@@ -5,7 +5,7 @@
    Mọi lỗi (hết chỗ, máy chặn lưu) để nơi gọi xử lý. */
 (function () {
 'use strict';
-const NAME = 'meitan-draft', ST = 'draft', V = 2, SPARE = 30e6, LOCK = 'meitan-draft-', MAX = 3;
+const NAME = 'meitan-draft', ST = 'draft', V = 2, SPARE = 30e6, LOCK = 'meitan-draft-', MAX = 3, UPD = 15e3;
 const mk = id => 'm:'+id, bk = (box, k) => `b:${box}/${k}`, metas = () => IDBKeyRange.bound('m:', 'm:\uffff');
 /* mở kho một lần rồi giữ: lúc rời trang chỉ còn kịp gửi đi một giao dịch, không kịp mở kho */
 let D = null, opening = null;
@@ -24,13 +24,13 @@ async function inUse() { try { return new Set((await navigator.locks.query()).he
 const good = m => m && m.v === V && m.id && m.box && typeof m.s === 'string' ? m : null;
 /* bản mới nhất không thẻ nào đang dùng; others: còn bản khác đang nằm ở thẻ đang mở. Bản bỏ không quá nhiều thì xoá bớt bản cũ */
 async function list() {
-  const all = (await tx('readonly', (s, out) => { const r = s.getAll(metas()); r.onsuccess = () => out(r.result); })).filter(good).sort((a, b) => b.at-a.at), used = await inUse(), idle = all.filter(m => !used.has(m.id));
+  const all = (await tx('readonly', (s, out) => { const r = s.getAll(metas()); r.onsuccess = () => out(r.result); })).filter(good).sort((a, b) => b.at-a.at), used = await inUse(), now = Date.now(), idle = all.filter(m => !used.has(m.id) && !(m.up <= now && m.up > now-UPD)); // bản của thẻ đang tải lại để cập nhật: để yên cho thẻ đó
   for (const m of idle.slice(MAX)) clear(m.id).catch(() => {}); return { m:idle[0] || null, others:all.length > idle.length };
 }
 const has = id => tx('readonly', (s, out) => { const r = s.get(mk(id)); r.onsuccess = () => out(!!good(r.result)); });
 /* lấy bản dở về cho thẻ này: đổi sang mã mới trong cùng giao dịch nên hai thẻ bấm cùng lúc thì chỉ một thẻ được. Thiếu ảnh thì xoá luôn vì không mở được nữa */
 const take = (id, to) => tx('readwrite', (s, out) => { const r = s.get(mk(id)); r.onsuccess = () => { const m = good(r.result); if (!m) return; const o = {}; let n = m.keys.length;
-  for (const k of m.keys) { const q = s.get(bk(m.box, k)); q.onsuccess = () => { if (q.result) o[k] = q.result; if (--n) return; s.delete(mk(id)); if (m.keys.every(k => o[k])) { const w = { ...m, id:to }; s.put(w, mk(to)); known.set(to, { box:m.box, keys:m.keys }); out({ m:w, blobs:o }); } else wipe(s, m); }; } }; });
+  for (const k of m.keys) { const q = s.get(bk(m.box, k)); q.onsuccess = () => { if (q.result) o[k] = q.result; if (--n) return; s.delete(mk(id)); if (m.keys.every(k => o[k])) { const w = { ...m, id:to }; delete w.up; s.put(w, mk(to)); known.set(to, { box:m.box, keys:m.keys }); out({ m:w, blobs:o }); } else wipe(s, m); }; } }; });
 const wipe = (s, m) => { for (const k of m.keys) s.delete(bk(m.box, k)); };
 
 /* ---------- ghi ---------- */
