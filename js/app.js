@@ -152,6 +152,7 @@ const TABS = [
     ['Mày', [s('brow','Vị trí','f',1), s('browDist','Khoảng cách','f',1), s('browTilt','Đuôi mày','f',1)]]] },
   { id:'skin', name:'Da', icon:'M12 3c3.500 4.200 6 7.200 6 10.600A6 6 0 0 1 6 13.600C6 10.200 8.500 7.200 12 3zM9.300 14a2.800 2.800 0 0 0 2.700 2.800', subs:[
     ['Độ mịn', [s('smooth','Mịn da','g'), s('texture','Giữ vân da','g'), s('wrinkle','Xoá nhăn','g',1), s('dark','Quầng thâm','g'), s('shine','Bóng dầu','g')]],
+    ['Nhăn', [{ lines:true }]],
     ['Màu da', [s('white','Trắng da','g',1), s('pink','Hồng hào','g',1), s('warm','Tông ấm','g',1), s('sat','Sắc độ','g',1), s('even','Đều màu','g')]],
     ['Mụn', [{ spots:true }]]] },
   { id:'makeup', name:'Trang điểm', icon:'M8 21v-8h8v8zM9.500 13V7l5-3.500V13', face:true, subs:[
@@ -248,8 +249,8 @@ const ensure = (k, v) => S.faces.forEach((f, i) => { if ((facePick < 0 || facePi
 const handOn = st => !!st.g.handSize || !!(st.hands && st.hands.some(o => o.v));
 /* bàn tay nằm gần trọn trong các mảnh đã xoá thì thôi; chỉ đọc lại khi có mảnh mới */
 let goneMemo = {}; function handGone(i) {
-  if (!patches.length) return false; if (goneMemo.p !== patches || goneMemo.h !== det.hands) {
-    const f = base.full0, w = 256, h = Math.max(1, Math.round(w*f.height/f.width)), c = Shape.mk(w, h), x = c.getContext('2d', { willReadFrequently:true }), kx = w/f.width, ky = h/f.height; for (const p of patches) x.drawImage(p.c, p.x*kx, p.y*ky, p.c.width*kx, p.c.height*ky);
+  if (!patches.some(p => !p.wr)) return false; if (goneMemo.p !== patches || goneMemo.h !== det.hands) {
+    const f = base.full0, w = 256, h = Math.max(1, Math.round(w*f.height/f.width)), c = Shape.mk(w, h), x = c.getContext('2d', { willReadFrequently:true }), kx = w/f.width, ky = h/f.height; for (const p of patches) if (!p.wr) x.drawImage(p.c, p.x*kx, p.y*ky, p.c.width*kx, p.c.height*ky);
     const d = x.getImageData(0, 0, w, h).data; c.width = 0; goneMemo = { p:patches, h:det.hands, L:det.hands.map(H => H.filter(q => q[0] >= 0 && q[1] >= 0 && q[0] < 1 && q[1] < 1 && d[((q[1]*h|0)*w+(q[0]*w|0))*4+3] > 128).length > 13) }; }
   return goneMemo.L[i];
 }
@@ -397,15 +398,15 @@ stage.addEventListener('pointerdown', e => {
   if (split.id != null) { pts.set(split.id, split.at); split.id = null; } // đang giữ nút so sánh mà thêm ngón nữa thì thành chụm
   stage.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]);
   tapAt = pts.size === 1 && e.button === 0 && !before && !busy && !opening && !working ? { x:e.clientX, y:e.clientY, t:e.timeStamp } : null;
-  if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = Math.hypot(a[0]-b[0], a[1]-b[1]); dropStroke(); }
-  else if (pts.size > 2 || e.button !== 0 || before || busy || opening || working) return;
+  if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = Math.hypot(a[0]-b[0], a[1]-b[1]); dropStroke(); if (rub() === 'line') $('#cursor').hidden = true; }
+  else if (pts.size > 2 || e.button !== 0 || before || busy || opening || (working && !(lineN && rub() === 'line'))) return; // nét mờ nhăn trước chưa xong vẫn quét tiếp được
   else if (rub() === 'clone') cloneDown(local(e));
-  else if (rub()) startErase(local(e), rub());
+  else if (rub()) { startErase(local(e), rub()); if (rub() === 'line') moveCursor(e); }
   else if (placing()) { stroke = { place:true, did:true }; place(local(e)); }
   else if (tab === 'brush') { stroke = { last:local(e) }; if (brush.mode !== 'push') { dab(local(e), [0, 0]); engine.setField(field); draw(); } }
 });
 stage.addEventListener('pointermove', e => {
-  moveCursor(e);
+  if (pts.size < 2 || rub() !== 'line') moveCursor(e);
   const p = pts.get(e.pointerId); if (!p) return; const n = [e.clientX, e.clientY];
   if (pts.size === 2) { pts.set(e.pointerId, n); const [a, b] = [...pts.values()], d = Math.hypot(a[0]-b[0], a[1]-b[1]); view.x += (n[0]-p[0])/2; view.y += (n[1]-p[1])/2; zoomAt(d/(pinch||d), (a[0]+b[0])/2, (a[1]+b[1])/2); pinch = d; return; }
   pts.set(e.pointerId, n);
@@ -422,9 +423,11 @@ function dropStroke() { const k = stroke; stroke = null; if (!k) return; if (k.m
 const endPtr = e => { const p = tapAt; tapAt = null; pts.delete(e.pointerId);
   if (p && !stroke && !pts.size && e.type === 'pointerup' && e.timeStamp-p.t < 400 && Math.hypot(e.clientX-p.x, e.clientY-p.y) < 10 && !busy && !working && !before) return tapFace(local(e));
   if (!stroke || pts.size) return; if (e.type === 'pointercancel') return dropStroke();
-  const k = stroke; stroke = null; if (k.pick) { clone.q = k.pick; clone.pick = false; panel(); layout(); } else if (k.clone) endClone(k); else if (k.spot) runSpot(k); else if (k.mask) runErase(k.mask); else if (k.did) { commit(); if (tab === 'brush' || tab === 'bg') panel(); } };
+  const k = stroke; stroke = null; if (k.pick) { clone.q = k.pick; clone.pick = false; panel(); layout(); } else if (k.clone) endClone(k); else if (k.line) runLine(k); else if (k.spot) runSpot(k); else if (k.mask) runErase(k.mask); else if (k.did) { commit(); if (tab === 'brush' || tab === 'bg') panel(); } };
 stage.addEventListener('pointerup', endPtr); stage.addEventListener('pointercancel', endPtr);
 stage.addEventListener('pointerleave', () => $('#cursor').hidden = true);
+/* đang kéo thanh Cỡ cọ của mục Nhăn: hiện vòng cọ giữa ảnh để thấy cỡ */
+let sizeT; function sizeRing() { const r = stage.getBoundingClientRect(), c = $('#cursor'); moveCursor({ clientX:r.left+r.width/2, clientY:r.top+viewH()/2, target:stage }); clearTimeout(sizeT); sizeT = setTimeout(() => { if (!stroke) c.hidden = true; }, 900); }
 function moveCursor(e) { const c = $('#cursor'), on = src && (tab === 'brush' || rub()) && !before && !e.target.closest('button,.cut,#empty'); c.hidden = !on; if (!on) return;
   const r = stage.getBoundingClientRect(), d = (rub() ? rubSize[rub()]/view.k : brush.size)*Math.min(cv.clientWidth, cv.clientHeight)*2; c.style.width = c.style.height = d+'px'; c.style.left = e.clientX-r.left+'px'; c.style.top = e.clientY-r.top+'px'; }
 
@@ -453,10 +456,10 @@ function dab(c, d) {
 }
 
 /* ---------- xoá vật thể ---------- */
-const rubSize = { erase:.035, spot:.015, clone:.04 }; // bán kính cọ so với cạnh ngắn của ảnh trên màn hình
-/* cách quét của mục đang mở: xoá vật, xoá mụn, chép từ chỗ khác */
-const rub = () => tab === 'erase' ? (sub.erase === 1 ? 'clone' : 'erase') : tab === 'skin' && subName() === 'Mụn' ? 'spot' : '';
-function freeStroke(k) { const m = $('#mark'); m.hidden = true; m.classList.remove('real'); for (const c of [k.mask, k.vm, k.snap, k.tip]) if (c) c.width = 0; }
+const rubSize = { erase:.035, spot:.015, clone:.04, line:.055 }; // bán kính cọ so với cạnh ngắn của ảnh trên màn hình
+/* cách quét của mục đang mở: xoá vật, xoá mụn, mờ nhăn, chép từ chỗ khác */
+const rub = () => tab === 'erase' ? (sub.erase === 1 ? 'clone' : 'erase') : tab === 'skin' && subName() === 'Mụn' ? 'spot' : tab === 'skin' && subName() === 'Nhăn' ? 'line' : '';
+function freeStroke(k) { const m = $('#mark'); m.hidden = true; m.classList.remove('real', 'thin'); for (const c of [k.mask, k.vm, k.snap, k.tip]) if (c) c.width = 0; }
 /* từ một điểm trên ảnh đang xem về đúng điểm trên ảnh gốc, đi ngược mọi phép nắn */
 const sampleF = (F, x, y) => { x = clamp(x*F.w-.5, 0, F.w-1); y = clamp(y*F.h-.5, 0, F.h-1); const i = x|0, j = y|0, a = x-i, b = y-j, I = Math.min(i+1, F.w-1), J = Math.min(j+1, F.h-1), q = (X, Y, k) => F.data[(Y*F.w+X)*2+k];
     return [0, 1].map(k => (q(i, j, k)*(1-a)+q(I, j, k)*a)*(1-b)+(q(i, J, k)*(1-a)+q(I, J, k)*a)*b); };
@@ -472,13 +475,13 @@ function srcPoint(q, W) {
   return [lim(mx, bx, w), lim(my, by, h)];
 }
 function startErase(q, kind = 'erase') {
-  const m = $('#mark'); m.width = cv.width; m.height = cv.height; m.hidden = false;
-  stroke = { last:q, spot:kind === 'spot', size:rubSize[kind], box:[1e9, 1e9, -1e9, -1e9], mask:Shape.mk(src.width, src.height), warp:warpOf(S, src.width, src.height) }; markTo(q);
+  const m = $('#mark'); m.width = cv.width; m.height = cv.height; m.classList.toggle('thin', kind === 'line'); m.hidden = false;
+  stroke = { last:q, line:kind === 'line', back:line.back, amt:line.amt, spot:kind === 'spot', size:rubSize[kind], box:[1e9, 1e9, -1e9, -1e9], mask:Shape.mk(src.width, src.height), warp:warpOf(S, src.width, src.height) }; markTo(q);
 }
 /* cọ xoá giữ nguyên cỡ trên màn hình, nên phóng to ảnh thì quét được chỗ nhỏ hơn */
 function markTo(q) {
   const m = $('#mark').getContext('2d'), k = stroke.mask.getContext('2d'), a = stroke.last, r = Math.max(2, stroke.size/view.k*Math.min(cv.width, cv.height)*2), n = Math.max(1, Math.ceil(Math.hypot((q[0]-a[0])*cv.width, (q[1]-a[1])*cv.height)/20));
-  m.lineCap = k.lineCap = 'round'; m.lineWidth = r; k.lineWidth = r+4; m.strokeStyle = '#ff4a7a'; k.strokeStyle = '#f00';
+  m.lineCap = k.lineCap = 'round'; m.lineWidth = r; k.lineWidth = stroke.line ? r*.8 : r+4; stroke.r = r/2; m.strokeStyle = '#ff4a7a'; k.strokeStyle = '#f00';
   m.beginPath(); m.moveTo(a[0]*cv.width, a[1]*cv.height); m.lineTo(q[0]*cv.width+.01, q[1]*cv.height); m.stroke();
   k.beginPath(); for (let i = 0; i <= n; i++) { const p = srcPoint([a[0]+(q[0]-a[0])*i/n, a[1]+(q[1]-a[1])*i/n], stroke.warp); i ? k.lineTo(p[0]+.01, p[1]) : k.moveTo(p[0], p[1]); grow(stroke.box, p, r/2+3); } k.stroke();
 }
@@ -492,6 +495,32 @@ async function runSpot(k) {
   catch (e) { console.error(e); if (id === shown) toast(e.message === 'erase-big' ? 'Vùng quét quá lớn. Hãy chạm từng nốt nhỏ.' : 'Chưa xoá được chỗ này. Hãy thử lại.'); }
   clearTimeout(slow); if (id !== shown) { k.mask.width = 0; if (working) { working = false; panel(); syncBar(); } return; }
   working = false; paint(); freeStroke(k); B.hidden = true; panel(); syncBar();
+}
+/* ---------- mờ nhăn bằng cọ (js/lines.js) ----------
+   Mỗi nét là một mảnh vá có dấu wr. Luôn tính từ ảnh chưa mờ nhăn (ảnh gốc của bước cùng các mảnh vá khác), nên chạm lại chỉ đậm dần tới một mức và Trả lại lấy đúng ảnh cũ.
+   lineN: số nét đang chờ tính; nét ngắn tính xong ngay trong lúc nhấc tay */
+const line = { amt:.6, back:false }; let lineN = 0, lineJob = Promise.resolve();
+const lineRef = ([x, y, w, h]) => { const c = Shape.mk(w, h), q = c.getContext('2d', { willReadFrequently:true }); q.drawImage(base.full0, -x, -y); for (const p of patches) if (!p.wr) q.drawImage(p.c, p.x-x, p.y-y); return c; };
+const breath = () => { const ch = new MessageChannel(); let t = performance.now(); return () => performance.now()-t < 24 ? null : new Promise(r => { ch.port1.onmessage = () => { t = performance.now(); r(); }; ch.port2.postMessage(0); }); };
+/* các mảnh mờ nhăn chồng nhau nhiều thì gộp lại cho nhẹ bộ nhớ */
+function addLine(p) {
+  let i = patches.length; while (i && patches[i-1].wr) i--; const L = [...patches.slice(i), p], px = L.reduce((a, q) => a+q.c.width*q.c.height, 0), x = Math.min(...L.map(q => q.x)), y = Math.min(...L.map(q => q.y)), w = Math.max(...L.map(q => q.x+q.c.width))-x, h = Math.max(...L.map(q => q.y+q.c.height))-y;
+  if (L.length > 2 && px > 4e6 && w*h < px*.6) { const c = Shape.mk(w, h), q = c.getContext('2d', { willReadFrequently:true }), rest = patches.slice(0, i); for (const o of L) q.drawImage(o.c, o.x-x, o.y-y); p.c.width = 0; if (comp && comp.p === patches) comp.p = rest; patches = [...rest, { ...p, x, y, c }]; }
+  else patches = [...patches, p];
+}
+function runLine(k) {
+  if (!window.Lines) { freeStroke(k); toast('Chưa tải được phần mờ nhăn. Hãy tải lại trang.'); return; }
+  const go = () => oneLine(k); return lineN++ ? lineJob = lineJob.then(go) : lineJob = go();
+}
+async function oneLine(k) {
+  const id = shown, F = full.width/src.width, G = full.height/src.height, b = k.box, fw = Math.max(0, ...seenFaces().map(f => Shape.frame(f, full.width, full.height).fw)) || Math.min(full.width, full.height)*.5, big = ((b[2]-b[0])*F/fw+.15)*((b[3]-b[1])*G/fw+.15) > .28; let say = '', slow = 0;
+  working = true; if (big) { syncBar(); slow = setTimeout(() => { if (working && id === shown) { $('#busy').textContent = k.back ? 'Đang trả lại…' : 'Đang mờ nhăn…'; $('#busy').hidden = false; } }, 350); }
+  try { const p = k.back && !patches.some(q => q.wr) ? { none:'back' } : await Lines.run({ full, ref:lineRef, mask:k.mask, area:[b[0]*F, b[1]*G, b[2]*F, b[3]*G], r:k.r*F, amt:k.amt, back:k.back, faces:seenFaces(), people:det.info.people, seg:det.mask && det.mask.canvas, hair:det.hair, rest:big ? breath() : null });
+    if (id === shown && p.c) { if (p.sight) say = 'Chỗ này sát kính nên app giữ nguyên.'; addLine(p); compose(); commit(); }
+    else if (p.none) { const hit = patches.some(q => q.wr && q.x < b[2]*F && q.y < b[3]*G && q.x+q.c.width > b[0]*F && q.y+q.c.height > b[1]*G); say = { back:'Chỗ này chưa mờ nhăn nên không có gì để trả lại.', skin:'App không thấy da ở chỗ này nên giữ nguyên.', glass:'Chỗ này sát kính nên app giữ nguyên.', smooth:hit ? 'Chỗ này đã mờ hết mức.' : 'Không thấy nếp nhăn nào rõ ở chỗ này.' }[p.none] || ''; } }
+  catch (e) { console.error(e); if (id === shown) say = 'Chưa mờ được nếp nhăn này. Hãy thử lại.'; }
+  clearTimeout(slow); lineN--; k.mask.width = 0; if (id !== shown) { if (!lineN && working) { working = false; panel(); syncBar(); } return; }
+  if (!stroke) $('#mark').hidden = true; if (!lineN) { working = false; if (slow) $('#busy').hidden = true; syncBar(); } if (say) toast(say); draw();
 }
 /* tìm và xoá mọi nốt trong một bước lịch sử */
 async function autoSpots() {
@@ -763,7 +792,7 @@ function panel() {
     if (name === 'Mũi') seenFaces().forEach((f, i) => setTimeout(() => Shape.glassesOf(f), 250+i*60)); // tìm kính sẵn để lần kéo đầu khỏi khựng
     const lost = det.failed ? lostText() : '', person = seenFaces().length || det.info.people, sorry = t => { hint(t); retry(bar); };
     const miss = lost || (T.face && !seenFaces().length ? 'Không tìm thấy khuôn mặt trong ảnh. Thử ảnh rõ mặt hơn hoặc dùng Nắn tay.' : T.id === 'skin' && !person ? 'Không tìm thấy người trong ảnh nên phần Da chưa có tác dụng. Thử Điều chỉnh hoặc Bộ lọc.' : '');
-    if (miss && (T.face || (T.id === 'skin' && name !== 'Mụn'))) sorry(miss);
+    if (miss && (T.face || (T.id === 'skin' && name !== 'Mụn' && name !== 'Nhăn'))) sorry(miss);
     else if (T.id === 'hair' && !det.hair) sorry(miss || 'Không tìm thấy tóc trong ảnh. Thử ảnh thấy rõ mái tóc hơn.');
     else if ((name === 'Đổi nền' || name === 'Nền ảnh') && !det.info.people) sorry(miss || 'Không tìm thấy người trong ảnh nên chưa đổi được nền.');
     else {
@@ -777,6 +806,9 @@ function panel() {
         if ((d.scope === 'f' && !det.faces.length) || (d.scope === 'p' && !det.poses.length) || (d.scope === 'h' && det.failed) || ((d.k === 'wrinkle' || d.k === 'dark' || d.k === 'eyeBright') && !det.faces.length) || (d.k === 'bgHl' && !S.g.bgShape) || (d.k === 'bgEdge' && !S.g.bgNew)) continue;
         const put = o => () => { Object.assign(S.g, o); setBefore(false); commit(); panel(); draw(); }, own = (now, fn) => { const i = el('input', 'pick'); i.type = 'color'; i.value = now; i.setAttribute('aria-label', 'Chọn màu khác'); i.oninput = () => { setBefore(false); live = true; fn(i.value); draw(); }; picked(i); strip.append(i); };
         if (d.spots) { hint(working ? 'Đang xoá…' : !seenFaces().length ? 'Không tìm thấy khuôn mặt, hãy chạm từng nốt để xoá.' : 'Chạm vào từng nốt để xoá. Phóng to ảnh cho dễ trúng.'); const b = btn('item', 'Tự xoá mụn', ICON.autoAmt); b.disabled = working || !seenFaces().length; b.onclick = autoSpots; strip.append(b); sizer('spot', .06); continue; }
+        if (d.lines) { if (window.Lines) Lines.warm(); hint(line.back ? 'Chạm hoặc quét để trả lại da như cũ.' : 'Chạm hoặc quét lên nếp nhăn. Chạm lại để mờ thêm.');
+          for (const [v, n] of [[false, 'Mờ nhăn'], [true, 'Trả lại']]) { const b = btn('pill', n); b.setAttribute('aria-pressed', line.back === v); b.onclick = () => { line.back = v; panel(); }; strip.append(b); }
+          strip.append(el('i', 'sep')); item({ k:'l_size', label:'Cỡ cọ', free:true, min:3, icon:ICON.b_size, def:.055/.16, get:() => rubSize.line/.16, set:v => { rubSize.line = v*.16; sizeRing(); } }); if (!line.back) item({ k:'l_amt', label:'Độ mờ', free:true, min:5, icon:ICON.wrinkle, def:.6, get:() => line.amt, set:v => line.amt = v }); continue; }
         if (d.curve) { curvePanel(pill, opts, strip, bar); continue; }
         if (d.hsl) { hslPanel(opts, strip, item); continue; }
         if (d.ids) { idSizes(pill, bar, hint, opts); continue; }
@@ -1047,7 +1079,7 @@ const faceMid = (i, w, h) => { const P = entry.base.det.faces[i]; return [(P[234
 /* vai rộng chừng hai lần mặt: người khác có phần thân hay đầu chạm vào khung thì nhắc */
 const idNear = (box, who, w, h) => !!box && idFaces().some(i => { if (i === who) return false; const { fw, fh } = Shape.frame(entry.base.det.faces[i], w, h), [x, y] = faceMid(i, w, h); return Math.abs(x-box.cx) < box.w/2+fw*1.05 && y-fh*.75 < box.cy+box.h/2; });
 /* đã xoá một mảng lớn sau khi cắt thì thôi nhắc; xoá vài nốt mụn thì vẫn nhắc */
-const idCrowd = () => S.id && S.id.near && !patches.some(p => p.c.width > full.width*.1 && p.c.height > full.height*.1) ? 'Trong khung có thể còn người bên cạnh. Dùng Xoá vật để bỏ, hoặc chọn ảnh chụp một mình.' : '';
+const idCrowd = () => S.id && S.id.near && !patches.some(p => !p.wr && p.c.width > full.width*.1 && p.c.height > full.height*.1) ? 'Trong khung có thể còn người bên cạnh. Dùng Xoá vật để bỏ, hoặc chọn ảnh chụp một mình.' : '';
 function idSizes(pill, bar, hint, opts) {
   if (!window.IdPhoto || !window.Crop) { hint('Chưa tải được phần ảnh thẻ. Hãy tải lại trang.'); return; } const was = S.id && IdPhoto.sizeOf(S.id.size), off = was && idOff(was), now = was && !off && was.id;
   hint(off ? ID_OFF+'.' : now ? idCrowd() || idNote : seenFaces().length ? 'Chọn cỡ, app tự cắt theo khuôn mặt. Bạn cần xem lại quy định của nơi nhận ảnh.' : 'Không tìm thấy khuôn mặt. Chọn cỡ rồi bấm Chỉnh khung để tự đặt.');
@@ -1227,7 +1259,7 @@ function picsOf(H) { const ph = photos.get(photoOf(H.s)), L = H.base === origin 
 function pack(H, lay, up, past) {
   const parts = [['file', keep.file]], put = c => { const k = keyOf.get(c); if (!parts.some(p => p[0] === k)) parts.push([k, blobOf.get(c)]); return k; }, one = f => { const M = new Map(); return o => { if (!M.has(o)) M.set(o, f(o)); return M.get(o); }; };
   // các bước dùng chung ảnh gốc hay mảnh vá thì trỏ vào cùng một mục, mở lại vẫn còn chung
-  const baseIn = one(b => ({ k:b === origin ? null : put(b.full0), big:b.big, faces:b.det.faces.map(f => [f[1][0], f[1][1]]), hands:b.det.hands, ...(b.hd && b.hd.from === origin && !b.hd.patches.length ? { hd:b.hd.amt } : {}) })), setIn = one(L => L.map(p => ({ x:p.x, y:p.y, bg:p.bg, c:put(p.c), hole:p.hole ? put(p.hole) : null }))), photoIn = q => { const ph = photos.get(photoOf(q)); return ph ? put(ph) : null; }; let s = H.s;
+  const baseIn = one(b => ({ k:b === origin ? null : put(b.full0), big:b.big, faces:b.det.faces.map(f => [f[1][0], f[1][1]]), hands:b.det.hands, ...(b.hd && b.hd.from === origin && !b.hd.patches.length ? { hd:b.hd.amt } : {}) })), setIn = one(L => L.map(p => ({ x:p.x, y:p.y, bg:p.bg, wr:p.wr, c:put(p.c), hole:p.hole ? put(p.hole) : null }))), photoIn = q => { const ph = photos.get(photoOf(q)); return ph ? put(ph) : null; }; let s = H.s;
   if (lay) { const q = JSON.parse(s); q.layers = lay.items; if (lay.items.length) q.layZ = knots(); else delete q.layZ; s = JSON.stringify(q); }
   const b = baseIn(H.base), P = past && { first:past.first, at:past.at, steps:past.steps.map(h => ({ s:h.s, field:h.field, base:baseIn(h.base), patches:setIn(h.patches), photo:photoIn(h.s) })) };
   return [{ ...(up || {}), ...(P ? { past:P } : {}), id:keep.id, name:fileName, s, field:H.field, big:b.big, thumb:keepThumb(), at:Date.now(), faces:b.faces, hands:b.hands, ...(b.hd ? { hd:b.hd } : {}), base:b.k, photo:photoIn(H.s), patches:setIn(H.patches) }, parts];
@@ -1283,7 +1315,7 @@ async function reopen(from, up) {
         if (Array.isArray(q.hands) && !nb.det.hands) nb.det.hands = q.hands; // bàn tay cất sẵn trong bản dở nên khỏi tải lại mô hình
         // nhận diện lại có thể đổi thứ tự mặt: ghép theo chỗ đứng; chưa nhận diện được thì giữ nguyên, tải xong app tự ghép
         const used = new Set(), ids = nb.det.failed ? null : nb.det.faces.map(f => { let b = -1, d = .08; q.faces.forEach((o, i) => { const e = Math.hypot(o[0]-f[1][0], o[1]-f[1][1]); if (!used.has(i) && e < d) { d = e; b = i; } }); used.add(b); return b; }); bases.set(q, { nb, ids }); }
-      if (!sets.has(h.patches)) { const L = []; for (const p of h.patches) L.push({ x:p.x, y:p.y, bg:p.bg, c:await pic(p.c), hole:p.hole ? await pic(p.hole) : null }); sets.set(h.patches, L); }
+      if (!sets.has(h.patches)) { const L = []; for (const p of h.patches) L.push({ x:p.x, y:p.y, bg:p.bg, wr:p.wr, c:await pic(p.c), hole:p.hole ? await pic(p.hole) : null }); sets.set(h.patches, L); }
       { const { nb } = bases.get(h.base); if (h.base.hd && nb !== origin) { nb.hd = nb.hd || { from:origin, patches:[], now:null, amt:h.base.hd }; if (!nb.hd.now && !h.patches.length) nb.hd.now = sets.get(h.patches); } } // còn đổi mức nét và so với ảnh gốc được
       if (h.photo && !nums.has(h.photo)) { photos.set(++photoN, await pic(h.photo)); nums.set(h.photo, photoN); } if (id !== shown) return;
     }
@@ -1297,6 +1329,7 @@ async function reopen(from, up) {
   } catch (e) { console.error(e); if (id !== shown) return; restore(history[hpos]); toast('Chỉ mở lại được ảnh gốc, phần đã chỉnh thì chưa.'); }
   busy = false; seenDraft = ''; $('#draft').hidden = true; B.hidden = true; panel(); syncBar(); paint(); warm(id);
   if (ok && ui) try { // mục đang mở, chỗ đang phóng to
+    if (!(ui.n >= 17)) { if (ui.sub.skin > 0) ui.sub.skin++; for (const i of [2, 1]) { ui.cur['skin/'+(i+1)] = ui.cur['skin/'+i]; delete ui.cur['skin/'+i]; } } // bản 16 chưa có mục Nhăn
     for (const k in ui.sub) { const T = TABS.find(t => t.id === k); if (T && ui.sub[k] < (T.subs ? T.subs.length : 1)) sub[k] = ui.sub[k]; } Object.assign(cur, ui.cur); if (GROUPS.includes(ui.group)) group = ui.group; saveSize = ui.size || 0;
     // không cất được bước lúc mở mục thì để mục đóng, vì nút X không còn chỗ để trả về
     const e = ui.entry >= 0 && history[ui.entry+(m.past.first ? 0 : 1)]; if (e && TABS.some(t => t.id === ui.tab)) { openTab(ui.tab); visit = ui.visit; entry0 = e; entry = history.indexOf(e) > hpos ? history[hpos] : e; panel(); } else visit = ui.visit; Object.assign(view, ui.view); layout();
@@ -1325,7 +1358,7 @@ async function park() {
   dropStroke(); pts.clear(); if (pend || live) commit(); setBefore(false); menuOpen(false); hideShare();
   const H = history[hpos], id = keep.id, B = $('#busy'); parked = busy = true; clearTimeout(keep.t); const n = ++keep.seq; B.textContent = 'Đang giữ ảnh của bạn…'; B.hidden = false; panel(); syncBar(); let t;
   try {
-    const ui = JSON.parse(JSON.stringify({ tab, sub, cur, group, size:saveSize, visit, view }));
+    const ui = JSON.parse(JSON.stringify({ n:17, tab, sub, cur, group, size:saveSize, visit, view }));
     const store = async sure => { const past = pastOf(!sure); for (const h of past.steps) for (const [c, type] of picsOf(h)) await encoded(c, type, sure); return n === keep.seq && await Draft.write(...pack(H, null, { up:Date.now(), ui:{ ...ui, entry:past.entry }, saved:H === kept }, past), () => n !== keep.seq) && Draft.has(id); };
     const put = store(true).catch(e => { console.warn('Giữ ảnh ở dạng nhẹ hơn', e); for (const h of [...history, H]) for (const [c, type] of picsOf(h)) if (type !== 'image/png') { blobOf.delete(c); exact.delete(c); } return store(); });
     if (!await Promise.race([put, new Promise((_, no) => { t = setTimeout(() => no(new Error('slow')), 25000); })])) throw new Error('draft');
