@@ -178,6 +178,16 @@ function liftLight(x, face, s) {
     m.imageSmoothingQuality = 'high'; m.drawImage(K.mask, K.box[0]*W, K.box[1]*H, K.box[2]*W, K.box[3]*H); }
   x.drawImage(c, X0, Y0); c.width = 0;
 }
+/* cười mỉm: cả đường môi uốn thành một cung theo trục miệng. Khoé lên và hơi ra ngoài, tắt dần về giữa môi, má cạnh khoé lên theo.
+   Mỗi bên tính theo bề ngang nhìn thấy của nửa miệng đó, nên mặt quay nghiêng thì bên khuất tự nhẹ lại. Miệng mở thì làm ít để răng không lệch. */
+function smileOps(P, s, mw, o) {
+  const d = sub(P[291], P[61]), l = len(d) || 1, ax = [d[0]/l, d[1]/l], n = [-ax[1], ax[0]], c = mid(P[13], P[14]), open = ease((dist(P[13], P[14])/mw-.03)/.11);
+  const q = s*(.6+.4*Math.abs(s))*(s > 0 ? 1 : .6)*(1-.6*open), at = (x, y) => add(add(c, ax, x), n, y);
+  for (const [i, z] of [[61, -1], [291, 1]]) { const e = sub(P[i], c), X = Math.max(0, z*(e[0]*ax[0]+e[1]*ax[1])), y = e[0]*n[0]+e[1]*n[1], h = Math.max(X, mw*.27), A = q*Math.min(X, mw*.55)*.16;
+    o.move(at(z*h*1.3, y), h*1.2, h*1.15, z*A*.42, -A, ax);
+    o.move(at(z*h*1.5, y-h*.95), h*1.05, h*.95, 0, -A*.3, ax); }
+  if (q > 0) o.scale(c, mw*.7, mw*.36, 0, q*.1*(1-open), ax);
+}
 function faceOps(face, s, w, h, faces = []) {
   const { P, u, v, fw, fh } = frame(face, w, h), o = collector(u), g = k => s[k] || 0;
   const c = mid(P[10], P[152]);
@@ -223,7 +233,7 @@ function faceOps(face, s, w, h, faces = []) {
   if (g('balance')) balanceOps(face, g('balance'), w, h, o);
   // độ nghiêng: một khoé lên, một khoé xuống; giữa môi, mũi và cằm đứng yên. Kéo phải: khoé bên phải ảnh lên
   if (g('mouthTilt')) for (const [i, d] of [[61,1],[291,-1]]) { const q = d*g('mouthTilt')*mw*.085; o.move(P[i], mw*.62, mw*.5, 0, q); o.move(mid(P[i], mc), mw*.3, mw*.5, 0, -q*.2); } // lệnh sau giữ cho môi nghiêng thẳng, không uốn chữ S
-  if (g('smile')) for (const [i, d] of [[61,-1],[291,1]]) o.move(P[i], mw*.4, mw*.38, d*g('smile')*mw*.03, -g('smile')*mw*.1);
+  if (g('smile')) smileOps(P, g('smile'), mw, o);
   return o.list;
 }
 
