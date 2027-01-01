@@ -6,16 +6,19 @@ let mending = null, ready, ok = false, ever = false, off, used = false, runs = 0
 /* Safari 16 có OffscreenCanvas nhưng không có WebGL trong đó, mà thư viện lại chọn nhầm khi app chạy từ màn hình chính: tự đưa canvas cho nó */
 const board = () => { if (off == null) { off = false; try { const g = new OffscreenCanvas(1, 1).getContext('webgl2'); off = !!g; g.getExtension('WEBGL_lose_context').loseContext(); } catch {} } return off ? new OffscreenCanvas(1, 1) : document.createElement('canvas'); };
 /* điện thoại: ba mô hình chiếm chừng 270 MB nên trả lại khi lưu, khi ghép ảnh hoặc khi rảnh; mất mạng thì giữ vì có thể không tải lại được */
-const drop = t => { const c = t.board; try { t.close(); } catch {} try { c.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext(); } catch {} };
+const drop = t => { if (t.lite) { cpu = false; return void Lite.free('seg'); } const c = t.board; try { t.close(); } catch {} try { c.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext(); } catch {} };
 const close = o => o && o.then(D => { for (const k in D) drop(D[k]); }, () => {});
 /* iPhone có thể thu lại card đồ hoạ của bộ nhận diện (app nằm nền, máy thiếu bộ nhớ) mà thư viện không báo lỗi: nó trả về mặt nạ trống hoặc của ảnh trước.
    Vì vậy trước và sau khi chạy đều hỏi xem còn không, mất thì dựng lại bộ đó */
-const lost = t => { try { const g = t.board.getContext('webgl2'); return !g || g.isContextLost(); } catch { return true; } };
+const lost = t => { if (t.lite) return false; try { const g = t.board.getContext('webgl2'); return !g || g.isContextLost(); } catch { return true; } };
 const refetch = async k => { for (let n = 0;; n++) try { const r = await fetch(M + PART[k][0]); if (!r.ok) throw new Error('model '+r.status); return await r.blob(); } catch (e) { if (n > 1) throw e; await new Promise(q => setTimeout(q, 800*(n+1))); } };
 function free() { clearTimeout(idle); if (!used || runs || mending || !(navigator.maxTouchPoints > 1) || !navigator.onLine) return; const o = ready; ready = null; ok = false; close(o); const h = hand; hand = null; close(h); }
 const rest = () => { clearTimeout(idle); if (used && !runs) idle = setTimeout(free, 20000); };
 /* ba mô hình [địa chỉ, số byte]. App tự tải để đếm được phần đã về thật, rồi đưa cho thư viện dưới dạng tệp tạm trong máy (blob): thư viện vẫn đọc theo một lối như cũ, mỗi tệp chỉ tải một lần và đúng địa chỉ mà sw.js giữ.
    Lõi wasm vẫn để thư viện tự tải để vừa tải vừa dịch, nên chỉ tính vào tổng khi đã về hết. Đổi mô hình thì sửa cả số byte */
+/* iPhone: bộ tách người của thư viện có máy trả về mặt nạ trống dù thử lại nhiều lần, nên ở đó chạy bằng js/lite.js */
+const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+let cpu = false; const lite = async file => { await Lite.load('seg', file); cpu = true; return { lite:true, segment:async pic => { const P = await Lite.seg(pic); return { confidenceMasks:P.map(a => ({ width:256, height:256, getAsFloat32Array:() => a })) }; } }; };
 const PART = { face:['face_landmarker/face_landmarker/float16/1/face_landmarker.task', 3758596], pose:['pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task', 9398198], seg:['image_segmenter/selfie_multiclass_256x256/float32/1/selfie_multiclass_256x256.tflite', 16371837] }, CORE = 2.1e6, MODELS = Object.values(PART).reduce((n, p) => n+p[1], 0);
 const LIB = 'meitan-lib-v1'; // khớp với LIB trong sw.js
 let saved = []; // tệp trang tự cất vào kho của worker
@@ -40,7 +43,7 @@ function load() {
     const [face, pose, seg] = await Promise.all([
       make(V.FaceLandmarker, 'face', { numFaces: 8, minFaceDetectionConfidence: .4, minFacePresenceConfidence: .4 }),
       make(V.PoseLandmarker, 'pose', { numPoses: 4 }),
-      make(V.ImageSegmenter, 'seg', { outputConfidenceMasks: true, outputCategoryMask: false }),
+      (async () => { const mp = f => make(V.ImageSegmenter, 'seg', { outputConfidenceMasks: true, outputCategoryMask: false }, f); if (!(window.Lite && (IOS || Detect.lite))) return mp(); const f = await files.seg; try { const t = await lite(f); t.again = async () => mp(await refetch('seg')); delete have.seg; return t; } catch (e) { console.warn(e); return mp(f); } })(),
     ]);
     return { face, pose, seg };
   })();
@@ -108,7 +111,7 @@ async function run(src) {
   }
   faces.sort((a, b) => avg(a, 0)-avg(b, 0));
   // mặt nạ da = da mặt + da người
-  let seg = null, hair = null, people = false; const split = pic => { const res = D.seg.segment(pic), ms = res.confidenceMasks; seg = hair = null; people = false; flat = true;
+  let seg = null, hair = null, people = false; const split = async pic => { const res = await D.seg.segment(pic), ms = res.confidenceMasks; seg = hair = null; people = false; flat = true;
   if (ms && ms.length >= 4) {
     const bg = ms[0].getAsFloat32Array(), a = ms[2].getAsFloat32Array(), b = ms[3].getAsFloat32Array(), w = ms[2].width, h = ms[2].height, c = Shape.mk(w, h), x = c.getContext('2d'), d = x.createImageData(w, h);
     { let lo = 2, hi = -1; for (let i = 0; i < bg.length; i += 7) { const q = bg[i]; if (q < lo) lo = q; if (q > hi) hi = q; } flat = !(hi-lo > .2); } // cả tấm một mức: bộ tách hỏng chứ không phải ảnh không có người
@@ -125,16 +128,20 @@ async function run(src) {
   }
   res.close && res.close(); };
   // thấy mặt hoặc thân rõ mà mặt nạ lại trống: thử lại với bộ dựng mới, rồi với kiểu canvas kia và ảnh nhỏ cho đỡ tốn bộ nhớ, cuối cùng mới tự vẽ mặt nạ theo mốc mặt và dáng người
-  const some = faces.length || poses.length; let hurt, flat = true; const go = pic => { hurt = null; try { split(pic); } catch (e) { hurt = e; seg = hair = null; people = false; } return people && !lost(D.seg); };
-  let way = 0; if (!go(im) && (hurt || lost(D.seg) || flat && some && dull < 2)) for (way = 1; way < 3; way++) {
+  const some = faces.length || poses.length; let hurt, flat = true; const go = async pic => { hurt = null; try { await split(pic); } catch (e) { hurt = e; seg = hair = null; people = false; } return people && !lost(D.seg); };
+  let way = 0; if (!await go(im) && (hurt || lost(D.seg) || flat && some && dull < 2)) for (way = 1; way < 3; way++) {
     try { D.seg = await D.seg.again(way > 1); } catch (e) { hurt = e; continue; }
     const z = way > 1 ? Math.min(1, 512/Math.max(im.width, im.height)) : 1, t = z < 1 ? Shape.mk(im.width*z, im.height*z) : im; if (t !== im) t.getContext('2d').drawImage(im, 0, 0, t.width, t.height);
-    const ok = go(t); if (t !== im) t.width = 0; if (ok || !hurt && !flat || !some && !hurt) break; }
+    const ok = await go(t); if (t !== im) t.width = 0; if (ok || !hurt && !flat || !some && !hurt) break; }
+  // thư viện chịu thua: thử bộ chạy thuần CPU rồi mới phải đoán
+  if (!people && some && window.Lite && !D.seg.lite) try { const t = await lite(); const old = D.seg; D.seg = t; if (await go(im)) { way = 5; t.again = async () => t; drop(old); } else { D.seg = old; Lite.free('seg'); } } catch (e) { console.warn(e); }
   if (people) dull = 0; else if (flat && some) dull++; // dựng lại hai ảnh liền vẫn trống thì thôi, khỏi bắt chờ ở mỗi ảnh
+  // vẫn chưa được: khoanh từng người bằng một lần chạm vào thân hoặc mặt, sát viền hơn hẳn cách đoán
+  if (!people && some && window.Lite) try { const g = await touched(src, faces, poses); if (g) { seg = g; hair = null; people = true; way = 6; } } catch (e) { console.warn(e); }
   if (!people && some) { const g = guess(src, faces, poses); if (g) { seg = g; hair = null; people = true; way = 9; } } if (!people && hurt && !some) throw hurt;
   im.width = sq.width = 0; // trả bộ nhớ canvas ngay, không đợi trình duyệt dọn
   const more = analyse(src, faces, seg), feet = poses.flatMap(p => [p[27], p[28]].filter(k => k[2] > .5 && k[1] < 1));
-  more.info.people = people; more.info.way = way; more.info.weak = people && (way === 9 || thin(seg, faces, W, H)); more.info.focus = faces.length ? [more.info.flash[0], Math.min(.6, more.info.flash[1]+.2)] : [.5, .5]; more.info.ground = feet.length ? Math.min(1, Math.max(...feet.map(k => k[1]))+.02) : 0;
+  more.info.people = people; more.info.way = way; more.info.why = way ? way+(D.seg.lite ? 'L' : 'M')+(hurt ? 'x' : flat ? '0' : '') : ''; more.info.weak = people && (way === 9 || thin(seg, faces, W, H)); more.info.focus = faces.length ? [more.info.flash[0], Math.min(.6, more.info.flash[1]+.2)] : [.5, .5]; more.info.ground = feet.length ? Math.min(1, Math.max(...feet.map(k => k[1]))+.02) : 0;
   return { faces, poses, ...more, ...hairOf(src, hair, more.info, faces) };
 }
 
@@ -146,12 +153,32 @@ async function safeRun(src) {
   finally { runs--; rest(); }
 }
 
+/* khoanh người bằng mô hình chạm (js/lite.js): chạm giữa mặt và giữa thân rồi gộp lại. Màu da lấy từ bản đoán. Không tin được thì trả về null */
+async function touched(src, faces, poses) {
+  const W = src.width, H = src.height, n = Math.max(W, H), N = 512, sq = Shape.mk(N, N), x = sq.getContext('2d', { willReadFrequently:true }), k = N/n, ox = (n-W)/2, oy = (n-H)/2; x.fillStyle = '#808080'; x.fillRect(0, 0, N, N); x.imageSmoothingQuality = 'high'; x.drawImage(src, ox*k, oy*k, W*k, H*k);
+  const P = [], put = (X, Y) => { if (X > .01 && Y > .01 && X < .99 && Y < .99) P.push([(X*W+ox)/n, (Y*H+oy)/n]); }, face = f => { const a = f[10], b = f[152], up = q => [b[0]+(a[0]-b[0])*q, b[1]+(a[1]-b[1])*q]; put(f[1][0], f[1][1]); put(...up(1.14)); put(...up(-.55)); };
+  const size = p => Math.hypot((p[11][0]-p[23][0])*W, (p[11][1]-p[23][1])*H), big = Math.max(0, ...poses.map(size)); for (const p of poses.filter(p => size(p) > big*.45).slice(0, 3)) { const q = (i, j) => [0, 1].map(c => (p[i][c]+p[j][c])/2), a = q(11, 12), b = q(23, 24); put(a[0]*.6+b[0]*.4, a[1]*.6+b[1]*.4); put(p[0][0], p[0][1]); put(...q(25, 26)); }
+  const w0 = f => Shape.frame(f, W, H).fw, top = Math.max(0, ...faces.map(w0)); for (const f of faces.filter(f => w0(f) > top*.55).slice(0, 4)) face(f);
+  const M = new Float32Array(N*N); let hit = 0; for (const [a, b] of P) { const v = await Lite.touch(sq, a, b); let c = 0; for (let i = 0; i < v.length; i++) if (v[i] > .5) c++; if (c < 60 || c > W*H*k*k*.85) continue; hit++; for (let i = 0; i < v.length; i++) if (v[i] > M[i]) M[i] = v[i]; } Lite.free('touch'); sq.width = 0; if (!hit) return null;
+  // mọi khuôn mặt chính và phần thân phải nằm trong vùng vừa khoanh
+  const inside = ([a, b]) => M[Math.min(N-1, b*N|0)*N+Math.min(N-1, a*N|0)] > .4; if (!P.length || P.filter(inside).length < P.length*.6) return null;
+  const g = guess(src, faces, poses), s = Math.min(1, 512/n), c = Shape.mk(W*s, H*s), y = c.getContext('2d', { willReadFrequently:true }), t = Shape.mk(N, N), z = t.getContext('2d'), D = z.createImageData(N, N); for (let i = 0; i < N*N; i++) { const q = M[i]*255; D.data[i*4] = D.data[i*4+1] = D.data[i*4+2] = q; D.data[i*4+3] = 255; } z.putImageData(D, 0, 0); y.imageSmoothingQuality = 'high'; y.drawImage(t, ox*k, oy*k, W*k, H*k, 0, 0, c.width, c.height); t.width = 0;
+  const I = y.getImageData(0, 0, c.width, c.height), e = Shape.mk(c.width, c.height), ex = e.getContext('2d'); if (g) { ex.drawImage(g, 0, 0, e.width, e.height); g.width = 0; } const S = ex.getImageData(0, 0, e.width, e.height).data; e.width = 0; for (let i = 0; i < S.length; i += 4) I.data[i] = Math.min(I.data[i], S[i]); y.putImageData(I, 0, 0); return c;
+}
+
 /* mặt nạ dự phòng khi bộ tách nền không chạy được: vẽ mặt, đầu, cổ, vai, tay chân theo mốc đã nhận ra rồi cho mép bám theo màu ảnh.
    Kênh như mặt nạ thường: R da, G và B là người */
 function guess(src, faces, poses) {
   const W = src.width, H = src.height, k = 256/Math.max(W, H), w = Math.max(1, Math.round(W*k)), h = Math.max(1, Math.round(H*k)), c = Shape.mk(w, h), x = c.getContext('2d', { willReadFrequently:true }), N = w*h; x.drawImage(src, 0, 0, w, h); const I = x.getImageData(0, 0, w, h).data;
   const draw = f => { x.fillStyle = '#000'; x.fillRect(0, 0, w, h); x.fillStyle = x.strokeStyle = '#fff'; x.lineCap = x.lineJoin = 'round'; f(); const d = x.getImageData(0, 0, w, h).data, o = new Uint8Array(N); for (let i = 0; i < N; i++) o[i] = d[i*4] > 127 ? 1 : 0; return o; };
   const poly = L => { x.beginPath(); L.forEach((p, i) => x[i ? 'lineTo' : 'moveTo'](p[0], p[1])); x.closePath(); x.fill(); };
+  // tóc tối hơn da rõ rệt thì lần theo màu tóc từ ngay trên trán lên tới đỉnh và ra hai bên
+  const lum = (X, Y) => { const i = ((Y|0)*w+(X|0))*4; return X < 0 || Y < 0 || X >= w || Y >= h ? -1 : I[i]*.3+I[i+1]*.59+I[i+2]*.11; }, tops = faces.map(f => { const F = Shape.frame(f, w, h), { P, u, v, fw, fh } = F, at = (a, b) => [P[10][0]+u[0]*a*fw+v[0]*b*fh, P[10][1]+u[1]*a*fw+v[1]*b*fh];
+    const nth = (L, t) => { const q = L.filter(v => v >= 0).sort((a, b) => a-b); return q.length ? q[q.length*t|0] : -1; }, row = (A, B) => A.flatMap(a => B.map(b => lum(...at(a, b)))), skin = nth(row([-.3, -.15, 0, .15, .3], [.1, .35, .5, .65]), .65), hair = nth(row([-.25, -.12, 0, .12, .25], [-.06, -.1, -.14, -.18]), .35); if (hair < 0 || hair > skin*.5) return null;
+    const S = new Uint8Array(N), T = [], ok = (X, Y) => { const l = lum(X, Y), dx = X-P[10][0], dy = Y-P[10][1], a = (dx*u[0]+dy*u[1])/fw, b = (dx*v[0]+dy*v[1])/fh; return l >= 0 && l < Math.max(hair+26, hair*1.5) && l < skin*.62 && (a/.82)**2+((b-.14)/(b < .14 ? .72 : .5))**2 < 1; };
+    for (const a of [-.25, -.12, 0, .12, .25]) for (const b of [-.06, -.1, -.14, -.18]) { const q = at(a, b), i = (q[1]|0)*w+(q[0]|0); if (ok(...q) && !S[i]) { S[i] = 1; T.push(i); } }
+    for (let k = 0; k < T.length; k++) { const i = T[k], X = i%w, Y = i/w|0; for (const [a, b] of [[1,0],[-1,0],[0,1],[0,-1]]) { const q = (Y+b)*w+X+a; if (X+a >= 0 && X+a < w && Y+b >= 0 && Y+b < h && !S[q] && ok(X+a, Y+b)) { S[q] = 1; T.push(q); } } }
+    return S; }).filter(Boolean);
   // g: to ra hay thu vào bao nhiêu; lõi chắc chắn là người thì thu vào, vùng có thể là người thì nới ra
   const body = g => () => {
     for (const f of faces) { const F = Shape.frame(f, w, h), { P, u, v, fw, fh } = F, at = (p, a, b) => [p[0]+u[0]*a*fw+v[0]*b*fh, p[1]+u[1]*a*fw+v[1]*b*fh], c0 = Shape.mid(P[10], P[152]);
@@ -162,7 +189,7 @@ function guess(src, faces, poses) {
     for (const p of poses) { const q = i => [p[i][0]*w, p[i][1]*h], sw = Shape.dist(q(11), q(12)) || 1, hw = Shape.dist(q(23), q(24)), t = Math.max(sw, hw), e = t*(.16+g*.1); x.lineWidth = e*2;
       const L = [q(11), q(12), q(24), q(23)]; poly(L); x.beginPath(); L.forEach((a, i) => x[i ? 'lineTo' : 'moveTo'](...a)); x.closePath(); x.stroke();
       for (const [a, b, r] of [[11,13,.2],[13,15,.15],[12,14,.2],[14,16,.15],[15,19,.14],[16,20,.14],[23,25,.3],[25,27,.2],[24,26,.3],[26,28,.2],[27,31,.13],[28,32,.13]]) if (p[a][2] > .4 && p[b][2] > .4) { x.lineWidth = t*(r+g*.1)*2*.75; x.beginPath(); x.moveTo(...q(a)); x.lineTo(...q(b)); x.stroke(); } } };
-  const sure = draw(body(-.6)), may = draw(body(1)); let n = 0; for (let i = 0; i < N; i++) n += sure[i]; if (n < N*.004) { c.width = 0; return null; }
+  const sure = draw(body(-.6)), may = draw(body(1)); for (const S of tops) for (let i = 0; i < N; i++) if (S[i]) sure[i] = may[i] = 1; let n = 0; for (let i = 0; i < N; i++) n += sure[i]; if (n < N*.004) { c.width = 0; return null; }
   // giữa hai vùng: so màu quanh đó với màu người và màu nền gần nhất, vài lượt cho mép khít
   const A = new Float32Array(N); for (let i = 0; i < N; i++) A[i] = sure[i] ? 1 : may[i] ? .5 : 0;
   const box = (a, r) => { const o = new Float32Array(N), t = new Float32Array(N); for (let y = 0; y < h; y++) { let s = 0, q = y*w; for (let i = -r; i < w; i++) { if (i+r < w) s += a[q+i+r]; if (i-r-1 >= 0) s -= a[q+i-r-1]; if (i >= 0) t[q+i] = s; } } for (let i = 0; i < w; i++) { let s = 0; for (let y = -r; y < h; y++) { if (y+r < h) s += t[(y+r)*w+i]; if (y-r-1 >= 0) s -= t[(y-r-1)*w+i]; if (y >= 0) o[y*w+i] = s; } } return o; };
@@ -263,5 +290,5 @@ function analyse(src, faces, seg) {
   if (faces.length) { const m = i => faces.reduce((t, f) => t+avg(f, i), 0)/faces.length, big = Math.max(...faces.map(f => Shape.frame(f, W, H).fw))/W; flash = [m(0), m(1), Math.min(1.6, Math.max(.6, big*4.5))]; }
   return { seg: seg || blank, info: { flash, skinRef: sd || [.85, .68, .58], lipMean: lips.length ? lips[lips.length>>1] : .45, mean, rough: rn ? rough/rn : .03 } };
 }
-window.Detect = { guess, warm, loadHand, hands, get loaded() { return ok; }, get ever() { return ever; }, get pending() { return !!ready && !ok; }, get step() { return step(); }, get saved() { return Promise.all(saved); }, load, free, run: safeRun, analyse, hairOf };
+window.Detect = { guess, touched, get cpu() { return cpu; }, warm, loadHand, hands, get loaded() { return ok; }, get ever() { return ever; }, get pending() { return !!ready && !ok; }, get step() { return step(); }, get saved() { return Promise.all(saved); }, load, free, run: safeRun, analyse, hairOf };
 })();

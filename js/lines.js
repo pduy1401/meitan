@@ -148,15 +148,34 @@ function guard(faces, W, H, x0, y0, k, w, h, seg, hair, full) {
 }
 
 /* full: ảnh đang có; ref: canvas chép ảnh khi chưa mờ nhăn, theo ô [x, y, w, h] => canvas; mask: nét quét (canvas phủ cả ảnh, alpha);
-   area: khung của nét theo điểm ảnh full; r: bán kính cọ; amt: 0..1; back: trả lại.
+   area: khung của nét theo điểm ảnh full; r: bán kính cọ; amt: 0..1; back: trả lại; wipe: xoá hẳn nếp.
    Trả về { x, y, c, wr:true, sight } với c đặc ở chỗ có đổi, hoặc { none:lý do } */
-async function run({ full, ref, mask, area, r, amt, back, faces, people, seg, hair, rest }) {
+/* xoá hẳn: bỏ cả nếp lẫn chênh lệch sáng tối hai bên nếp (ngấn cằm, nọng), thay bằng màu da chuyển đều từ mép này sang mép kia của nét quét.
+   Hạt da giữ lại, riêng chỗ có nếp thì bỏ vì hạt ở đó chính là nếp. Trả về phần chênh lệch theo từng màu */
+async function wipeOut(I, on, brush, w, h, unit, rest) {
+  const n = w*h, hole = new Uint8Array(n), out = [], V = []; for (let i = 0; i < n; i++) if (brush[i] > .3 && on[i] > .45) { hole[i] = 1; V.push(i); } if (V.length < 12) return null;
+  const wt = new Float32Array(n), off = spread(on.map(v => v > .85 ? 0 : 1), w, h, Math.max(3, Math.round(unit*.02))); let side = 0; // chỉ lấy màu ở da nằm hẳn bên trong, kẻo màu nền hay cổ áo lẫn vào
+  for (let i = 0; i < n; i++) if (!hole[i] && off[i] < .05) { wt[i] = on[i]; if (brush[i] > .03) side++; } if (side < 12) return null; // quanh nét không có da để lấy màu
+  const r = Math.max(2, Math.round(unit*.012)), sw = box(wt, w, h, r), near = new Uint8Array(n); for (const i of V) for (const q of [i-1, i+1, i-w, i+w]) if (q >= 0 && q < n && !hole[q] && off[q] < .05 && sw[q] > .02) near[q] = 1;
+  const low = [], fine = new Float32Array(n);
+  for (let c = 0; c < 3; c++) { const v = I[c], m = new Float32Array(n); for (let i = 0; i < n; i++) m[i] = v[i]*wt[i]; const e = box(m, w, h, r), u = new Float32Array(n), have = new Float32Array(n); for (let i = 0; i < n; i++) if (near[i]) { u[i] = e[i]/sw[i]; have[i] = 1; }
+    // đoán trước bằng cách loang từ mép vào qua các bản nhỏ dần, rồi giải cho mượt hẳn
+    const P = [[u, have, w, h]]; while (Math.min(P[P.length-1][2], P[P.length-1][3]) > 6) { const [a, b, x, y] = P[P.length-1], g = a.map((q, i) => q*b[i]), B = half(b, x, y), A = half(g, x, y); for (let i = 0; i < A.length; i++) if (B[i] > 0) { A[i] /= B[i]; B[i] = Math.min(1, B[i]*4); } P.push([A, B, halfW(x), halfW(y)]); }
+    { const [a, b] = P[P.length-1]; let t = 0, k = 0; for (let i = 0; i < a.length; i++) { t += a[i]*b[i]; k += b[i]; } for (let i = 0; i < a.length; i++) a[i] = a[i]*b[i]+t/(k || 1)*(1-b[i]); }
+    for (let j = P.length-2; j >= 0; j--) { const [a, b, x, y] = P[j], q = P[j+1], t = twice(q[0], q[2], q[3], x, y); for (let i = 0; i < a.length; i++) a[i] = a[i]*b[i]+t[i]*(1-b[i]); } const f = P[0][0];
+    for (let t = 0; t < 140; t++) { if (rest && !(t & 15)) await rest(); for (let j = 0; j < V.length; j++) { const i = V[t & 1 ? V.length-1-j : j], x = i%w; let a = 0, k = 0; if (x && (hole[i-1] || near[i-1])) { a += f[i-1]; k++; } if (x < w-1 && (hole[i+1] || near[i+1])) { a += f[i+1]; k++; } if (i >= w && (hole[i-w] || near[i-w])) { a += f[i-w]; k++; } if (i < n-w && (hole[i+w] || near[i+w])) { a += f[i+w]; k++; } if (k) f[i] += (a/k-f[i])*1.85; } }
+    const s = box(v, w, h, 2); low.push(s); out.push(f); for (let i = 0; i < n; i++) fine[i] += Math.abs(v[i]-s[i])/3; if (rest) await rest(); }
+  // độ thô bình thường của da quanh đó; chỗ nào thô hơn hẳn là nếp
+  const e = box(fine, w, h, 3), T = []; for (let i = 0; i < n; i += 2) if (wt[i] > .6 && sw[i] > .5) T.push(e[i]); T.sort((a, b) => a-b); const usual = Math.max(.002, T.length ? T[T.length*.4|0] : .004);
+  return out.map((f, c) => { const o = new Float32Array(n); for (const i of V) { const g = Math.min(1, (usual*1.25/(e[i]+1e-5))**1.6); o[i] = (f[i]-low[c][i]-(1-g)*(I[c][i]-low[c][i]))*Math.min(1, (on[i]-.45)*4); } return box(o, w, h, 1, 1); });
+}
+async function run({ full, ref, mask, area, r, amt, back, wipe, faces, people, seg, hair, rest }) {
   const W = full.width, H = full.height, pad0 = r*.5, B = [Math.max(0, Math.floor(area[0]-pad0)), Math.max(0, Math.floor(area[1]-pad0)), Math.min(W, Math.ceil(area[2]+pad0)), Math.min(H, Math.ceil(area[3]+pad0))], bw = B[2]-B[0], bh = B[3]-B[1]; if (bw < 4 || bh < 4) return { none:'out' };
   // mặt gần nhất cho biết nếp to cỡ nào; không có mặt thì đoán theo cọ và cỡ ảnh
   let fw = 0, near = 1e9; for (const f of faces) { const q = Shape.frame(f, W, H), e = Math.hypot(q.P[1][0]-(B[0]+B[2])/2, q.P[1][1]-(B[1]+B[3])/2)/q.fw; if (e < near) { near = e; fw = q.fw; } }
   const m0 = Math.min(W, H); if (!fw || near > 3) fw = Math.max(m0*.3, Math.min(m0*.9, r*9));
   let k = Math.min(1, UNIT/fw); k = Math.min(k, Math.sqrt(MOST/((bw+2*MARGIN/k)*(bh+2*MARGIN/k)))); const e = MARGIN/k, x0 = Math.max(0, Math.floor(B[0]-e)), y0 = Math.max(0, Math.floor(B[1]-e)), x1 = Math.min(W, Math.ceil(B[2]+e)), y1 = Math.min(H, Math.ceil(B[3]+e)), w = Math.max(16, Math.round((x1-x0)*k)), h = Math.max(16, Math.round((y1-y0)*k)), n = w*h, kx = w/(x1-x0), ky = h/(y1-y0);
-  const orig = ref([x0, y0, x1-x0, y1-y0]);
+  const orig = ref([x0, y0, x1-x0, y1-y0]); // xoá hẳn thì ref là ảnh đang có, để các nét nối nhau liền lạc
   try {
     const shrink = (im, sx, sy, sw, sh) => { const c = Shape.mk(w, h), x = ctxOf(c); x.imageSmoothingQuality = 'high'; x.drawImage(im, sx, sy, sw, sh, 0, 0, w, h); const d = x.getImageData(0, 0, w, h).data; c.width = 0; return d; };
     const mx = mask.width/W, my = mask.height/H, md = shrink(mask, x0*mx, y0*my, (x1-x0)*mx, (y1-y0)*my); let brush = new Float32Array(n); for (let i = 0; i < n; i++) brush[i] = md[i*4+3]/255; brush = box(brush, w, h, Math.max(1, r*k*.17));
@@ -171,7 +190,8 @@ async function run({ full, ref, mask, area, r, amt, back, faces, people, seg, ha
       const sure = seen || faces.length; // không thấy mặt thì khắt khe hơn, kẻo sửa nhầm lòng trắng mắt hay vải
       // không tách được người thì phải đúng tông da mới làm; ảnh đen trắng thì bỏ qua bước này
       if (!seen && !faces.length && !gray && !(cr > .345 && cr < .56 && cb < .335 && cb > .12)) return { none:'skin' };
-      for (let i = 0; i < n; i++) if (on[i] > 0) { const s = sum(i), a = Math.hypot((I[0][i]+.013)/s-cr, (I[2][i]+.013)/s-cb); on[i] *= 1-ramp(sure ? .07 : .045, sure ? .13 : .08, a); }
+      for (let i = 0; i < n; i++) if (on[i] > 0) { const s = sum(i), a = Math.hypot((I[0][i]+.013)/s-cr, (I[2][i]+.013)/s-cb); on[i] *= 1-ramp(sure ? wipe ? .05 : .07 : .045, sure ? wipe ? .085 : .13 : .08, a); }
+      if (wipe) C = await wipeOut(I, on, brush, w, h, fw*k, rest); if (wipe && !C) return { none:sight ? 'glass' : 'skin' }; if (!wipe) {
       // mức sáng của da quanh từng điểm, tính hai lượt để tóc, lông mi, gọng kính không kéo xuống
       const hw = halfW(w), hh = halfW(h), Lh = half(L, w, h), wt = half(on, w, h); let lit = Lh; for (let t = 0; t < 2; t++) { const v = new Float32Array(hw*hh), u = new Float32Array(hw*hh); for (let i = 0; i < u.length; i++) { const z = wt[i]*(t ? ramp(.6, .8, Lh[i]/(lit[i]+.001)) : 1)+1e-5; u[i] = z; v[i] = Lh[i]*z; } const a = box(v, hw, hh, 8), b = box(u, hw, hh, 8); for (let i = 0; i < u.length; i++) a[i] /= b[i]; lit = a; } lit = twice(lit, hw, hh, w, h);
       const dark = new Float32Array(n); for (let i = 0; i < n; i++) dark[i] = on[i] > .02 ? 1-ramp(.42, .56, L[i]/(lit[i]+.001)) : 0; const wide = spread(dark, w, h, 2), much = box(dark, w, h, 9, 1);
@@ -189,7 +209,8 @@ async function run({ full, ref, mask, area, r, amt, back, faces, people, seg, ha
           if (D && l > 1) for (let i = 0; i < fold.length; i++) { const v = .299*D[0][i]+.587*D[1][i]+.114*D[2][i]; if (v > .03) for (const c of D) c[i] *= .03/v; } // bóng rộng chỉ được sáng thêm một chút
           if (D) { for (let i = 0; i < fold.length; i++) fold[i] = Math.max(fold[i], D.seen[i]*okl[i]); I = I.map((v, c) => { const o = new Float32Array(v.length); for (let i = 0; i < v.length; i++) o[i] = v[i]+D[c][i]; return o; }); let U = D; for (let j = l-1; j >= 0; j--) { const [a, b] = sizes[j], [p, s] = j === l-1 ? [lw, lh] : sizes[j+1]; U = U.map(v => twice(v, p, s, a, b)); } for (let c = 0; c < 3; c++) for (let i = 0; i < n; i++) sum3[c][i] += U[c][i]; } }
         sizes.push([lw, lh]); if (rest) await rest(); I = I.map(v => half(v, lw, lh)); ok = half(ok, lw, lh); src = half(src, lw, lh); if (!l) side = half(g.wing.map((v, i) => v*g.edge[i]), lw, lh); jaw = half(l ? jaw : jaw.map((v, i) => v*g.wing[i]), lw, lh); fold = spread(half(fold, lw, lh), halfW(lw), halfW(lh), 2); { const W2 = halfW(lw), H2 = halfW(lh), o = new Float32Array(W2*H2); for (let y = 0; y < lh; y++) for (let x = 0; x < lw; x++) { const p = (y >> 1)*W2+(x >> 1); if (Z[y*lw+x] > o[p]) o[p] = Z[y*lw+x]; } Z = spread(o, W2, H2, 4); } lw = halfW(lw); lh = halfW(lh); if (rest) await rest(); }
-      C = sum3; for (let i = 0; i < n; i++) { const t = Math.min(1, on[i]*1.5)*.95; for (let c = 0; c < 3; c++) C[c][i] *= t*255; }
+      C = sum3; } else for (const v of C) for (let i = 0; i < n; i++) v[i] *= 255;
+      if (!wipe) for (let i = 0; i < n; i++) { const t = Math.min(1, on[i]*1.5)*.95; for (let c = 0; c < 3; c++) C[c][i] *= t*255; }
       why = sight ? 'glass' : 'smooth';
     }
     // cỡ thật: cộng phần chênh lệch vào ảnh gốc rồi trộn theo cọ; chỉ ghi điểm có đổi
@@ -199,7 +220,7 @@ async function run({ full, ref, mask, area, r, amt, back, faces, people, seg, ha
         let hit = false; for (let c = 0; c < 3; c++) { const D = C && C[c], to = O[o+c]+(D ? D[p]*w0+D[p+1]*w1+D[p+w]*w2+D[p+w+1]*w3 : 0), now = A[o+c]; if (C && Math.abs(to-O[o+c]) < .5) continue; const z = Math.max(0, Math.min(255, Math.round(now+(to-now)*s*(C ? amt : 1)))); if (z !== now) { more = Math.max(more, Math.abs(z-now)); A[o+c] = z; hit = true; } }
         if (hit) { A[o+3] = 255; if (x < l) l = x; if (x > rr) rr = x; if (y < u) u = y; if (y > b) b = y; } else A[o+3] = 0; } }
     if (rr < 0 || (!back && more < 2)) { cur.width = 0; return { none:back ? 'back' : why }; }
-    const c = Shape.mk(rr-l+1, b-u+1); ctxOf(c).putImageData(a, -l, -u); cur.width = 0; return { x:B[0]+l, y:B[1]+u, c, bg:false, hole:null, wr:true, sight };
+    const c = Shape.mk(rr-l+1, b-u+1); ctxOf(c).putImageData(a, -l, -u); cur.width = 0; return { x:B[0]+l, y:B[1]+u, c, bg:false, hole:null, wr:true, wipe:!!wipe, sight };
   } finally { orig.width = 0; }
 }
 /* chạy thử trên một ô nhỏ để lần chạm đầu tiên khỏi khựng; gọi lúc mở mục */

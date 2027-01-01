@@ -14,7 +14,7 @@ function half(L) {
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let n = 0, a = 0, b = 0, c = 0, H = 0, B = 0; const o = y*w+x;
     for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) { const q = Math.min(L.h-1, y*2+j)*L.w+Math.min(L.w-1, x*2+i); if (L.hole[q]) { H++; continue; } if (L.ban[q]) B++; a += L.rgb[q*3]; b += L.rgb[q*3+1]; c += L.rgb[q*3+2]; n++; }
     if (n) { rgb[o*3] = a/n; rgb[o*3+1] = b/n; rgb[o*3+2] = c/n; } if (cls) cls[o] = L.cls[Math.min(L.h-1, y*2)*L.w+Math.min(L.w-1, x*2)]; hole[o] = H > 0 ? 1 : 0; ban[o] = B > 0 ? 1 : 0; }
-  return { w, h, rgb, hole, ban, cls };
+  return { w, h, rgb, hole, ban, cls, level:L.level };
 }
 /* lan màu từ viền vào trong để có bản lấp đầu tiên */
 function flood(L) {
@@ -28,6 +28,20 @@ function flood(L) {
     for (const i of todo) near(i, q => { if (!known[q] && !wait[q]) { wait[q] = 1; next.push(q); } });
     todo = next; }
 }
+/* bản lấp đầu tiên theo từng hàng ngang: nối màu bên trái với bên phải, nên chân trời và mép đường đi thẳng qua chỗ trống */
+function sweep(L) {
+  flood(L); const { w, h, rgb, hole, ban } = L, out = rgb.slice(), ok = i => !hole[i] && !ban[i];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { if (!hole[y*w+x]) continue; let l = x, r = x; while (l >= 0 && !ok(y*w+l)) l--; while (r < w && !ok(y*w+r)) r++; if (l < 0 && r >= w) continue; const t = l < 0 ? 1 : r >= w ? 0 : (x-l)/(r-l); for (let j = 0; j < 3; j++) out[(y*w+x)*3+j] = (l < 0 ? 0 : rgb[(y*w+l)*3+j]*(1-t))+(r >= w ? 0 : rgb[(y*w+r)*3+j]*t); }
+  L.rgb.set(out);
+}
+/* màu đoán cho từng điểm trong lỗ theo hàng ngang: trung bình dọc hàng ở hai bên lỗ. Hai bên giống nhau thì tin nhiều (trời, biển, bãi cát, mặt đường), khác nhau thì bỏ qua */
+function rows(L) {
+  const { w, h, rgb, hole, ban } = L, B = new Float32Array(w*h*3), G = new Float32Array(w*h*3), C = new Float32Array(w*h), r = Math.max(2, Math.round(w*.03)), m = Math.max(3, r*2);
+  for (let y = 0; y < h; y++) { const o = y*w; for (let x = 0; x < w; x++) { let a = 0, b = 0, c = 0, n = 0; for (let u = -r; u <= r; u++) { const q = o+x+u; if (x+u < 0 || x+u >= w || hole[q]) continue; a += rgb[q*3]; b += rgb[q*3+1]; c += rgb[q*3+2]; n++; } if (n) { B[(o+x)*3] = a/n; B[(o+x)*3+1] = b/n; B[(o+x)*3+2] = c/n; } }
+    const side = (x, st) => { let a = 0, b = 0, c = 0, n = 0; for (let k = 0; n < m && k < w; k++, x += st) { if (x < 0 || x >= w) break; const q = o+x; if (hole[q] || ban[q]) continue; a += rgb[q*3]; b += rgb[q*3+1]; c += rgb[q*3+2]; n++; } return n > 1 ? [a/n, b/n, c/n] : null; };
+    for (let x = 0; x < w; x++) if (hole[o+x]) { let e = x; while (e < w && hole[o+e]) e++; const l = side(x-1, -1), q = side(e, 1); if (l && q) { const d = (l[0]-q[0])**2+(l[1]-q[1])**2+(l[2]-q[2])**2, k = Math.exp(-d/.006); for (let i = x; i < e; i++) { const t = (i-x+.5)/(e-x); C[o+i] = k; for (let j = 0; j < 3; j++) G[(o+i)*3+j] = l[j]*(1-t)+q[j]*t; } } x = e; } }
+  return { B, G, C };
+}
 /* danh sách điểm cần tìm mảng (lỗ + viền rộng R) và điểm được phép làm nguồn */
 function prep(L) {
   const { w, h, hole, ban } = L, sum = new Int32Array((w+1)*(h+1)), sb = new Int32Array((w+1)*(h+1));
@@ -40,13 +54,14 @@ function prep(L) {
 /* sharp: tầng cuối, trả thêm nguồn của từng điểm và màu dựng lại ở viền */
 async function solve(L, up, iters, sharp) {
   const { w, h, rgb, hole, cls } = L, { T, ok, src } = prep(L); if (!src.length) return null; if (due()) await rest();
-  const nn = new Int32Array(w*h).fill(-1), cost = new Float32Array(w*h).fill(1e9), wt = new Float32Array(w*h), diag = 1/Math.hypot(w, h)**2, inn = T.filter(t => hole[t]);
+  const nn = new Int32Array(w*h).fill(-1), cost = new Float32Array(w*h).fill(1e9), wt = new Float32Array(w*h), diag = 1/Math.hypot(w, h)**2, lv = L.level ? 1/h*10 : 0, rw = L.level ? rows(L) : null, inn = T.filter(t => hole[t]);
   const dist = (t, s, lim) => { const tx = t%w, ty = t/w|0, sx = s%w, sy = s/w|0; let d = 0, n = 0;
     for (let v = -R; v <= R; v++) { const Y = ty+v; if (Y < 0 || Y >= h) continue;
       for (let u = -R; u <= R; u++) { const X = tx+u; if (X < 0 || X >= w) continue; const a = (Y*w+X)*3, b = ((sy+v)*w+sx+u)*3, r = rgb[a]-rgb[b], g = rgb[a+1]-rgb[b+1], q = rgb[a+2]-rgb[b+2], k = hole[Y*w+X] ? 1 : 1.6; d += (r*r+g*g+q*q)*k; n += k; }
       if (d > lim*n && v > 0) return 1e9; }
     // ưu tiên nhẹ các mảng ở gần, và mảng cùng loại (người hay nền) với chỗ cần lấp
-    return d/n+(cls && hole[t] ? Math.max(0, Math.abs(cls[t]-cls[s])-.65)*.3 : 0)+((tx-sx)**2+(ty-sy)**2)*diag*.004; };
+    if (rw && rw.C[t] > .05) { const a = t*3, b = s*3; d += n*rw.C[t]*1.2*((rw.G[a]-rw.B[b])**2+(rw.G[a+1]-rw.B[b+1])**2+(rw.G[a+2]-rw.B[b+2])**2); }
+    return d/n+(cls && hole[t] ? Math.max(0, Math.abs(cls[t]-cls[s])-.65)*.3 : 0)+((tx-sx)**2+(ty-sy)**2)*diag*.004+(lv ? ((ty-sy)*lv)**2*.03 : 0); };
   for (const t of T) { let s = -1; if (up) { const x = t%w, y = t/w|0, q = up.nn[Math.min(up.h-1, y >> 1)*up.w+Math.min(up.w-1, x >> 1)]; if (q >= 0) { const X = (q%up.w)*2+(x&1), Y = (q/up.w|0)*2+(y&1); if (X < w && Y < h && ok[Y*w+X]) s = Y*w+X; } } nn[t] = s >= 0 ? s : src[rnd()*src.length|0]; }
   const vote = async (V, e) => { const out = new Float32Array(V.length*3); for (const t of T) wt[t] = Math.exp(-cost[t]*e)+1e-5;
     for (let i = 0; i < V.length; i++) { if (!(i & 255) && due()) await rest(); const t = V[i], x = t%w, y = t/w|0; let a = 0, b = 0, c = 0, n = 0;
@@ -90,9 +105,11 @@ function reader(cv) {
 }
 
 /* cells: số điểm tối đa phải tìm, ít thì nhanh. full: canvas ảnh gốc cỡ lớn; mask: canvas (alpha > 0 là chỗ cần xoá) phủ cả ảnh; seg: mặt nạ người (kênh G).
+   avoid: canvas như mask, chỗ không được chép sang (người khác). level: ưu tiên chép từ cùng độ cao, để chân trời và mép nhà khỏi trôi lên xuống.
+   mark: canvas mặt nạ người, chỉ để biết cỡ của hole khi không truyền seg.
    Trả về null nếu không có gì để xoá, hoặc { x, y, c, bg, hole }: c là mảnh vá đã cắt sát chỗ đổi, theo toạ độ của full;
    bg: có lấp bằng nền; hole: canvas cỡ seg, trắng ở chỗ nay đã là nền (null nếu không có). */
-async function run(full, mask, seg, cells = CELLS) {
+async function run(full, mask, seg, cells = CELLS, { avoid, level, mark } = {}) {
   seed = 7; last = performance.now(); const mw = mask.width, mh = mask.height; let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1, area = 0;
   { const md = mask.getContext('2d').getImageData(0, 0, mw, mh).data; if (due()) await rest(); for (let y = 0; y < mh; y++) for (let x = 0; x < mw; x++) if (md[(y*mw+x)*4+3] > 60) { area++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } }
   if (x1 < 0) return null;
@@ -105,9 +122,10 @@ async function run(full, mask, seg, cells = CELLS) {
   const L = { w, h, rgb:new Float32Array(w*h*3), hole:new Uint8Array(w*h), ban:new Uint8Array(w*h) }; let n = 0;
   for (let i = 0; i < w*h; i++) { for (let j = 0; j < 3; j++) L.rgb[i*3+j] = im[i*4+j]/255; if (M[i*4+3] > 40) { L.hole[i] = 1; n++; } }
   if (!n) return null; if (n > w*h*.8) throw new Error('erase-big');
+  if (level) L.level = 1; if (avoid) { const A = get(avoid, X0/F, Y0/G, FW/F, FH/G); L.no = Uint8Array.from({ length:w*h }, (_, i) => A[i*4+3] > 30 ? 1 : 0); }
   grow(L, Math.max(3, Math.min(5, Math.round(2*F*k))));
   // hỏi vành ảnh quanh lỗ: toàn nền thì cấm chép từ người, toàn người thì cấm chép từ nền, lẫn cả hai thì để tự do
-  const sw = seg ? seg.width : 0, sh = seg ? seg.height : 0, box = seg && [X0/full.width*sw, Y0/full.height*sh, FW/full.width*sw, FH/full.height*sh]; let sg = null, crumbs = null, side = -1;
+  const like = seg || mark, sw = like ? like.width : 0, sh = like ? like.height : 0, box = like && [X0/full.width*sw, Y0/full.height*sh, FW/full.width*sw, FH/full.height*sh]; let sg = null, crumbs = null, side = -1;
   const onSeg = on => { const c = Shape.mk(sw, sh), x = c.getContext('2d', { willReadFrequently:true }); x.imageSmoothingQuality = 'high'; x.drawImage(stamp(w, h, on), ...box); const d = x.getImageData(0, 0, sw, sh).data; return Uint8Array.from({ length:sw*sh }, (_, i) => d[i*4+3] > 100 ? 1 : 0); };
   if (seg) { sg = get(seg, ...box); crumbs = scraps(seg.getContext('2d').getImageData(0, 0, sw, sh).data, onSeg(i => L.hole[i]), sw, sh);
     const on = new Set(crumbs), bit = crumbs.length ? get(stamp(sw, sh, i => on.has(i)), ...box) : null; let rn = 0, rp = 0;
@@ -121,9 +139,10 @@ async function run(full, mask, seg, cells = CELLS) {
     if (side === 2) { const c = new Float32Array(w*h*3); for (let i = 0; i < w*h; i++) c[i*3] = sg[i*4+1]/255; flood({ w, h, rgb:c, hole:L.hole }); const V = []; for (let i = 0; i < w*h; i++) if (L.hole[i]) V.push(i);
       for (let it = 0; it < 80; it++) { if (due()) await rest(); for (let j = 0; j < V.length; j++) { const t = V[it & 1 ? j : V.length-1-j], x = t%w, l = x ? t-1 : t, r = x < w-1 ? t+1 : t, u = t >= w ? t-w : t, b = t < w*h-w ? t+w : t; c[t*3] += ((c[l*3]+c[r*3]+c[u*3]+c[b*3])/4-c[t*3])*1.7; } }
       L.cls = Float32Array.from({ length:w*h }, (_, i) => Math.max(0, Math.min(1, c[i*3]))); } }
+  if (L.no) { const was = L.ban.slice(); for (let i = 0; i < w*h; i++) if (L.no[i]) L.ban[i] = 1; if (!prep(L).src.length) L.ban = was; }
   if (due()) await rest();
   const P = [L]; while (Math.min(P[P.length-1].w, P[P.length-1].h) > 28 && P.length < 7) { const q = half(P[P.length-1]); if (!prep(q).src.length) break; P.push(q); }
-  flood(P[P.length-1]); let up = null;
+  (level ? sweep : flood)(P[P.length-1]); let up = null;
   for (let i = P.length-1; i >= 0; i--) { if (up) { const a = P[i], b = P[i+1]; for (let q = 0; q < a.w*a.h; q++) if (a.hole[q]) { const o = Math.min(b.h-1, (q/a.w|0) >> 1)*b.w+Math.min(b.w-1, (q%a.w) >> 1); for (let j = 0; j < 3; j++) a.rgb[q*3+j] = b.rgb[o*3+j]; } }
     up = await solve(P[i], up, i === 0 ? 2 : i === 1 ? 5 : 12, i === 0); if (!up) throw new Error('erase-big'); P.length = i+1; if (due()) await rest(); }
   // chênh lệch sáng ở viền được san dần vào trong để không lộ mép vá; chỗ lệch quá nhiều là viền của vật nên bỏ qua
@@ -155,7 +174,7 @@ async function run(full, mask, seg, cells = CELLS) {
   if (side === 2) { const c = Float32Array.from(is, (v, i) => v && sg[nn[i]*4+1] <= 100 ? 1 : 0); let sum = 0; is = new Uint8Array(w*h);
     for (const t of inn) { const x = t%w, y = t/w|0; let a = 0, q = 0; for (let v = -2; v <= 2; v++) for (let g = -2; g <= 2; g++) if (x+g >= 0 && x+g < w && y+v >= 0 && y+v < h && L.hole[t+v*w+g]) { q++; a += c[t+v*w+g]; } if (a > q*.5) { is[t] = 1; sum++; } }
     bg = sum > inn.length*.05; }
-  if (bg && seg) { const H = onSeg(i => is[i]); for (const i of crumbs) H[i] = 1; hole = stamp(sw, sh, i => H[i]); }
+  if (bg && like) { const H = onSeg(i => is[i]); for (const i of crumbs || []) H[i] = 1; hole = stamp(sw, sh, i => H[i]); }
   return { x:X0+bx, y:Y0+by, c:out, bg, hole };
 }
 window.Erase = { run };

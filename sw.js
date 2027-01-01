@@ -3,11 +3,11 @@
    Thư viện và mô hình có số phiên bản cố định: dùng bản đã lưu trước. Ngoài hai loại này không lưu gì. */
 'use strict';
 // đổi tệp của app thì phải tăng OWN; LIB chỉ tăng khi đổi thư viện, để máy khỏi tải lại mô hình
-const OWN = 'meitan-app-v30', LIB = 'meitan-lib-v1', ROOT = new URL('./', self.location).href;
+const OWN = 'meitan-app-v31', LIB = 'meitan-lib-v1', ROOT = new URL('./', self.location).href;
 const FILES = ['', 'style.css', 'collage.css', 'crop.css', 'layers.css', 'manifest.webmanifest', 'icons/hero.webp', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png',
-  ...['engine', 'presets', 'shape', 'hands', 'detect', 'erase', 'spots', 'lines', 'hd', 'idphoto', 'idcheck', 'outfit', 'backdrop', 'collage', 'crop', 'layers', 'draft', 'batch', 'gallery', 'move', 'find', 'app', 'ui', 'install', 'update'].map(n => `js/${n}.js`)];
+  ...['engine', 'presets', 'shape', 'hands', 'lite', 'detect', 'erase', 'pick', 'spots', 'lines', 'hd', 'idphoto', 'idcheck', 'outfit', 'backdrop', 'collage', 'crop', 'layers', 'draft', 'batch', 'gallery', 'move', 'find', 'app', 'ui', 'install', 'update'].map(n => `js/${n}.js`)];
 // giữ khớp với CDN, M trong js/detect.js và HEIC trong js/app.js
-const LIBS = ['https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/', 'https://cdn.jsdelivr.net/npm/heic-to@1.6.7/', 'https://storage.googleapis.com/mediapipe-models/'];
+const LIBS = ['https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/', 'https://cdn.jsdelivr.net/npm/heic-to@1.6.7/', 'https://storage.googleapis.com/mediapipe-models/', 'https://cdn.jsdelivr.net/npm/@litertjs/core@2.6.0/', 'https://cdn.jsdelivr.net/npm/@litertjs/wasm-utils@2.6.0/'];
 // phần luôn cần để nhận diện khuôn mặt: trang tải lần đầu khi worker chưa chạy nên phải lưu riêng
 const CORE = [...['vision_bundle.mjs', 'wasm/vision_wasm_internal.js', 'wasm/vision_wasm_internal.wasm'].map(p => LIBS[0]+p),
   ...['face_landmarker/face_landmarker/float16/1/face_landmarker.task', 'pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task', 'image_segmenter/selfie_multiclass_256x256/float32/1/selfie_multiclass_256x256.tflite'].map(p => LIBS[2]+p)];
