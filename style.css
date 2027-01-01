@@ -119,6 +119,16 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
 #badge,#busy{position:absolute;top:12px;left:50%;transform:translateX(-50%);background:#000b;border-radius:99px;padding:7px 18px;font-weight:600;pointer-events:none;z-index:3;white-space:nowrap}
 #skip,#hdStop{position:absolute;left:50%;top:58px;transform:translateX(-50%);z-index:4;box-shadow:0 8px 28px #000a}
 #toast{position:absolute;left:50%;bottom:66px;transform:translateX(-50%);background:#2c2c32;border-radius:14px;padding:11px 18px;width:max-content;max-width:calc(100% - 32px);z-index:4}
+/* hàng nút cắt lúc vừa chọn ảnh */
+#cut{position:absolute;left:50%;bottom:58px;transform:translateX(-50%);z-index:3;display:flex;align-items:center;max-width:calc(100% - 16px);background:#1c1c20f2;border-radius:16px;touch-action:pan-x}
+#cut[hidden]{display:none}
+.cut-row{display:flex;overflow:auto hidden;scrollbar-width:none;overscroll-behavior-x:contain;padding:4px 0 4px 4px}.cut-row::-webkit-scrollbar{display:none}
+#cut button{flex:none;display:flex;align-items:center;gap:5px;min-height:44px;min-width:44px;padding:0 9px;background:none;font-size:13px;border-radius:12px;font-variant-numeric:tabular-nums}
+#cut svg{width:20px;height:20px}#cut .cut-free{background:var(--fill2);padding:0 13px 0 10px;margin-right:2px}
+#cut .cut-x{justify-content:center;padding:0;color:var(--soft)}
+#stage:has(#cut:not([hidden])) #toast{bottom:122px}
+@media (min-width:1100px) and (min-height:501px){#cut{bottom:8px}#stage:has(#cut:not([hidden])) #toast{bottom:72px}}
+@media (max-height:500px) and (orientation:landscape){#cut{bottom:6px;max-width:calc(100% - 132px)}#stage:has(#cut:not([hidden])) #toast{bottom:66px}}
 body:has(#view[hidden]) #toast{bottom:auto;top:12px} /* màn hình đầu: không che các nút chọn ảnh */
 .tools{position:absolute;inset:auto 0 0;display:flex;align-items:flex-end;justify-content:space-between;padding:0 14px 12px;pointer-events:none;z-index:2}
 .tools button{pointer-events:auto;background:none}

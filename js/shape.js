@@ -275,7 +275,7 @@ function freeSkin(seg, hair, fw, W, H) {
   for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) { if (x) D[i] = Math.min(D[i], D[i-1]+X); if (y) { D[i] = Math.min(D[i], D[i-w]+Y); if (x) D[i] = Math.min(D[i], D[i-w-1]+Z); if (x < w-1) D[i] = Math.min(D[i], D[i-w+1]+Z); } }
   for (let y = h-1, i = w*h-1; y >= 0; y--) for (let x = w-1; x >= 0; x--, i--) { if (x < w-1) D[i] = Math.min(D[i], D[i+1]+X); if (y < h-1) { D[i] = Math.min(D[i], D[i+w]+Y); if (x < w-1) D[i] = Math.min(D[i], D[i+w+1]+Z); if (x) D[i] = Math.min(D[i], D[i+w-1]+Z); } }
   const tap = (g, x, y) => { x = Math.max(0, Math.min(w-1.001, x/X-.5)); y = Math.max(0, Math.min(h-1.001, y/Y-.5)); const i = x|0, j = y|0, a = x-i, b = y-j, k = j*w+i; return (g(k)*(1-a)+g(Math.min(k+1, w*h-1))*a)*(1-b)+(g(Math.min(k+w, w*h-1))*(1-a)+g(Math.min(k+w+1, w*h-1))*a)*b; };
-  const body = k => d[k*4+1]/255, bare = k => Math.max(0, d[k*4]-(t ? t[k*4] : 0))/255, cloth = k => Math.min(1, D[k]/fw/.28);
+  const body = k => d[k*4+1]/255, bare = k => Math.max(0, d[k*4]-(t ? t[k*4] : 0))/255, cloth = k => Math.min(1, D[k]/fw/.2);
   const f = (x, y) => { let s = 0, c = 0; for (let n = 0; n < 24; n++) { const t = n*2.4, r = Math.sqrt((n+.5)/24)*fw; s += tap(body, x+Math.cos(t)*r*.11, y+Math.sin(t)*r*.11); c += tap(cloth, x+Math.cos(t)*r*.03, y+Math.sin(t)*r*.03); } return ease((s/24-.35)/.5)*ease(c/24); };
   f.bare = (x, y) => tap(bare, x, y); f.body = (x, y) => tap(body, x, y); f.hair = (x, y) => t ? tap(k => t[k*4]/255, x, y) : 0; f.cloth = (x, y) => tap(k => Math.min(D[k], fw), x, y)/fw; skinLast = { seg, hair, fw, W, f }; return f;
 }
@@ -301,6 +301,8 @@ function slant(E, T, keep, y0, dy, bare) {
   S.forEach((a, i) => { if (Math.abs(at1[i]-a) < .06) S[i] = at1[i]; });
   const R = soft(F.map((f, i) => { const r = S[i]-f; return r === r ? r*K[i] : 0; }), 2); return { R, F:soft(F, 2) };
 }
+/* nhấc mép dưới hàm: [độ dời tối đa, vào trong mặt tới đâu], phần bề ngang mặt */
+const TUCK = [.05, .08];
 function* chinSteps(face, faces, w, h, gw, gh, seg, hair) {
   const { P, u, v, fw } = frame(face, w, h), O = P[152], X = p => ((p[0]-O[0])*u[0]+(p[1]-O[1])*u[1])/fw, Y = p => ((p[0]-O[0])*v[0]+(p[1]-O[1])*v[1])/fw, pt = (x, y) => [O[0]+(u[0]*x+v[0]*y)*fw, O[1]+(u[1]*x+v[1]*y)*fw];
   const Q = OVAL.map(i => P[i]), q = Q.map(p => [X(p), Y(p)]), J = JAW.map(i => P[i]), skin = freeSkin(seg, hair, fw, w, h), id = [], mv = [], others = faces.filter(f => f !== face).map(f => OVAL.map(i => [f[i][0]*w, f[i][1]*h]));
@@ -329,15 +331,17 @@ function* chinSteps(face, faces, w, h, gw, gh, seg, hair) {
       S.G = G1.map((g, j) => { let a = 0, w = 0; for (let i = Math.max(0, j-4); i <= Math.min(G1.length-1, j+4); i++) { a += G1[i]; w++; } return Math.min(g, a/w); }); }
     return big > .004 || S ? { s, B, F, G, big, S } : null; }).filter(Boolean);
   // đã thu viền thì đẩy lên ít lại, hai hướng cộng dồn dễ làm da bị gập
-  const rise = .05*(1-.85*Math.min(1, Math.max(0, ...side.map(q => Math.max(q.big, q.S ? q.S.big : 0)))/.07));
+  const big = Math.min(1, Math.max(0, ...side.map(q => Math.max(q.big, q.S ? q.S.big : 0)))/.07), rise = .05*(1-.85*big), lift = TUCK[0]*(1-.9*big)*(1-.6*aside);
   const C = [pt(-1.1, -.6), pt(1.1, -.6), pt(-1.1, .85), pt(1.1, .85)], cl = (a, m) => Math.max(0, Math.min(m, a)), x0 = cl(Math.floor(Math.min(...C.map(p => p[0]))/w*gw), gw), x1 = cl(Math.ceil(Math.max(...C.map(p => p[0]))/w*gw), gw), z0 = cl(Math.floor(Math.min(...C.map(p => p[1]))/h*gh), gh), z1 = cl(Math.ceil(Math.max(...C.map(p => p[1]))/h*gh), gh);
   for (let j = z0; j < z1; j++) for (let i = x0; i < x1; i++) { if (i === x0) yield; const p = [(i+.5)/gw*w, (j+.5)/gh*h], x = X(p), y = Y(p); if (y < -.6 || y > .85) continue;
-    const d = polyDist(Q, ...p)/fw; if (d <= 0) continue; let near = 1; for (const o of others) near = Math.min(near, ease(polyDist(o, ...p)/fw/.15)); if (!near) continue;
-    let a = 0, b = 0, sa = 0, sz = 0; // a: ngang, b: lên, sa, sz: phần dời chéo ở bên khuất
-    if (d < .52) { let best = 1e18, t = 0; J.forEach((c, n) => { const e = (c[0]-p[0])**2+(c[1]-p[1])**2; if (e < best) { best = e; t = n; } }); const e = ease(d/.16)*(1-ease((d-.16)/.36))*ease((y+.45)/.3)*Math.sin(Math.PI*(t+1.5)/(JAW.length+2)); if (e > .001) b = rise*e*(seg ? ease(skin.cloth(...p)/.22) : .4); }
-    for (const { s, B, F, G, S } of side) { if (S) { const [c, n] = TILT, X = s*x, A = c*X+n*(y+b), t = (-n*X+c*(y+b)-TB[0])/TB[1], k = t|0; if (t >= 0 && k < TB[2]-1) { const f = t-k, r = S.R[k]+(S.R[k+1]-S.R[k])*f, e = A-(S.F[k]+(S.F[k+1]-S.F[k])*f), g = e < 0 ? 1-ease(-e/.42) : 1-ease(e/Math.min(S.G[k], S.G[k+1])); if (Math.abs(r) > .001 && g > .001) { const m = aside*r*g*ease(d/.07)*ease(skin.cloth(...p)/.06); sa -= s*c*m; sz -= n*m; } } if (aside === 1) continue; }
+    const d = polyDist(Q, ...p)/fw; if (d <= -TUCK[1]) continue; let near = 1; for (const o of others) near = Math.min(near, ease(polyDist(o, ...p)/fw/.15)); if (!near) continue;
+    let a = 0, b = 0, sa = 0, sz = 0, la = 0, lb = 0; // a: ngang, b: lên, sa, sz: phần dời chéo ở bên khuất
+    // mảng đầy nằm ngay mép hàm, cổ thấp và cổ áo ôm sát thì không có viền nọng nhô ra để thu: nhấc cả mép dưới hàm lên và vào trong, vào tới trong mặt một chút để mảng đó gọn hẳn
+    if (d < .36) { const g = ease((d+TUCK[1])/.12)*(1-ease((d-.04)/.32))*ease((y+.5)/.28)*(1-ease((Math.abs(x)-.34)/.2)); if (g > .001) { lb = lift*g*(seg ? ease((skin.cloth(...p)-.01)/.13)*(1-skin.hair(...p)) : .6); la = -Math.sign(x)*.6*ease(Math.abs(x)/.3)*lb; } }
+    if (d > 0 && d < .52) { let best = 1e18, t = 0; J.forEach((c, n) => { const e = (c[0]-p[0])**2+(c[1]-p[1])**2; if (e < best) { best = e; t = n; } }); const e = ease(d/.16)*(1-ease((d-.16)/.36))*ease((y+.45)/.3)*Math.sin(Math.PI*(t+1.5)/(JAW.length+2)); if (e > .001) b = rise*e*(seg ? ease(skin.cloth(...p)/.22) : .4); }
+    if (d > 0) for (const { s, B, F, G, S } of side) { if (S) { const [c, n] = TILT, X = s*x, A = c*X+n*(y+b), t = (-n*X+c*(y+b)-TB[0])/TB[1], k = t|0; if (t >= 0 && k < TB[2]-1) { const f = t-k, r = S.R[k]+(S.R[k+1]-S.R[k])*f, e = A-(S.F[k]+(S.F[k+1]-S.F[k])*f), g = e < 0 ? 1-ease(-e/.42) : 1-ease(e/Math.min(S.G[k], S.G[k+1])); if (Math.abs(r) > .001 && g > .001) { const m = aside*r*g*ease(d/.07)*ease(skin.cloth(...p)/.06); sa -= s*c*m; sz -= n*m; } } if (aside === 1) continue; }
       const n = (y+b-y0)/dy, k = n|0; if (n < 0 || k >= N-1) continue; const f = n-k, r = B[k]+(B[k+1]-B[k])*f, e = s*x-(F[k]+(F[k+1]-F[k])*f), g = e < 0 ? 1-ease(-e/.42) : 1-ease(e/Math.min(G[k], G[k+1])); if (r > .001 && g > .001) a -= (S ? 1-aside : 1)*s*r*g*ease(d/.07)*ease(skin.cloth(...p)/.06); }
-    if (Math.abs(a)+b+Math.abs(sa) > 1e-4) { id.push(j*gw+i); mv.push(-near*v[0]*b, -near*v[1]*b, near*u[0]*a, near*u[1]*a, near*(u[0]*sa+v[0]*sz), near*(u[1]*sa+v[1]*sz)); } }
+    if (Math.abs(a)+b+lb+Math.abs(sa) > 1e-4) { id.push(j*gw+i); mv.push(near*(u[0]*la-v[0]*(b+lb)), near*(u[1]*la-v[1]*(b+lb)), near*u[0]*a, near*u[1]*a, near*(u[0]*sa+v[0]*sz), near*(u[1]*sa+v[1]*sz)); } }
   return { sx:fw/w, sy:fw/h, id:new Int32Array(id), mv:new Float32Array(mv) };
 }
 function* edgeSteps(face, faces, w, h, gw, gh, seg, hair) {
@@ -415,6 +419,7 @@ function crewNext(c) {
 function crewStop() { for (const k in crew) { const c = crew[k]; for (const j of [c.on, ...c.q]) if (j) j.live = false; if (c.w) c.w.terminate(); c.w = c.on = null; c.q = []; } }
 function crewBad() { wallHere = true; crewStop(); }
 let crewText = ''; const crewCode = () => crewText || (crewText = `'use strict';const ${Object.entries({ sub, add, mid, len, dist, unit, ease, at, most, tuck, reach, facing }).map(([k, f]) => k+'='+f).join(',')};const ${Object.entries({ OVAL, LIP_OUT, EYES, HALF, EDGE, EK, NE, CELL, NOSE, JOWL, TILT, TB, JAW, FILL }).map(([k, v]) => k+'='+JSON.stringify(v)).join(',')};let skinLast={};
+const TUCK = ${JSON.stringify(TUCK)};
 ${[frame, hull, polyDist, freeSkin, balanceFrame, turnOf, slant, chinSteps, edgeSteps, blur3, sideLight, neckCore].join('\n')}
 const S={},same=(k,m)=>m&&(S[k]&&S[k].id===m.id?S[k]:S[k]=m),all=g=>{let r;do r=g.next();while(!r.done);return r.value};
 onmessage=({data:d})=>{const r=d.kind==='neck'?all(neckCore(d)):all((d.kind==='chin'?chinSteps:edgeSteps)(d.faces[d.face],d.faces,d.w,d.h,d.gw,d.gh,same('seg',d.seg),same('hair',d.hair)));postMessage(r,r&&typeof r==='object'?Object.values(r).filter(v=>ArrayBuffer.isView(v)).map(v=>v.buffer):[])}`);

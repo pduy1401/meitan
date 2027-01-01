@@ -3,7 +3,7 @@
    Thư viện và mô hình có số phiên bản cố định: dùng bản đã lưu trước. Ngoài hai loại này không lưu gì. */
 'use strict';
 // đổi tệp của app thì phải tăng OWN; LIB chỉ tăng khi đổi thư viện, để máy khỏi tải lại mô hình
-const OWN = 'meitan-app-v28', LIB = 'meitan-lib-v1', ROOT = new URL('./', self.location).href;
+const OWN = 'meitan-app-v29', LIB = 'meitan-lib-v1', ROOT = new URL('./', self.location).href;
 const FILES = ['', 'style.css', 'collage.css', 'crop.css', 'layers.css', 'manifest.webmanifest', 'icons/hero.webp', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png',
   ...['engine', 'presets', 'shape', 'hands', 'detect', 'erase', 'spots', 'lines', 'hd', 'idphoto', 'collage', 'crop', 'layers', 'draft', 'batch', 'gallery', 'move', 'find', 'app', 'ui', 'install', 'update'].map(n => `js/${n}.js`)];
 // giữ khớp với CDN, M trong js/detect.js và HEIC trong js/app.js
