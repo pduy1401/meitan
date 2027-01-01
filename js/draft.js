@@ -21,12 +21,25 @@ const hold = id => new Promise(ok => { if (!navigator.locks || held.has(id)) ret
 const free = id => { const end = held.get(id); held.delete(id); if (end) end(); };
 async function inUse() { try { return new Set((await navigator.locks.query()).held.map(l => l.name).filter(n => n.startsWith(LOCK)).map(n => n.slice(LOCK.length))); } catch { return new Set(held.keys()); } }
 
+/* ---------- ảnh đã chỉnh ----------
+   Mở ảnh khác thì bản đang làm không bị xoá mà chuyển sang đây: 'h:<id>' là cả bản (ảnh gốc, các bước chỉnh), 'g:<id>' là phần nhẹ để bày lưới. Ảnh 'b:' nằm yên chỗ cũ nên không phải chép.
+   Chỉ mất khi người dùng xoá */
+const gk = id => 'g:'+id, hk = id => 'h:'+id, lite = m => ({ id:m.id, at:m.at, name:m.name || '', thumb:m.thumb, bytes:m.bytes || 0 });
+const archive = id => { if (!id) return Promise.resolve(false); known.delete(id); return tx('readwrite', (s, out) => { const r = s.get(mk(id)); r.onsuccess = () => { const m = good(r.result); if (!m) return; const { up, ui, ...w } = m; s.put(w, hk(id)); s.put(lite(w), gk(id)); s.delete(mk(id)); out(true); }; }).then(v => { known.delete(id); return !!v; }); };
+const gallery = {
+  /* cả bản đang dở mà không thẻ nào dùng cũng bày ra */
+  async list() { let A, M; await tx('readonly', s => { const a = s.getAll(IDBKeyRange.bound('g:', 'g:\uffff')), b = s.getAll(metas()); a.onsuccess = () => { A = a.result; }; b.onsuccess = () => { M = b.result; }; }); const used = await inUse(); return [...A, ...M.filter(m => good(m) && !used.has(m.id)).map(lite)].sort((a, b) => b.at-a.at); },
+  /* đưa về lại thành bản dở để mở; đang là bản dở rồi thì thôi */
+  back:id => tx('readwrite', (s, out) => { const r = s.get(hk(id)); r.onsuccess = () => { const m = good(r.result); if (!m) return; s.put(m, mk(id)); s.delete(hk(id)); s.delete(gk(id)); out(true); }; }),
+  drop:ids => { for (const id of ids) known.delete(id); return tx('readwrite', s => { for (const id of ids) for (const k of [hk(id), mk(id)]) { const r = s.get(k); r.onsuccess = () => { if (r.result) wipe(s, r.result); s.delete(k); s.delete(gk(id)); }; } }); },
+};
+
 const good = m => m && m.v === V && m.id && m.box && typeof m.s === 'string' ? m : null;
-/* bản mới nhất không thẻ nào đang dùng; others: còn bản khác đang nằm ở thẻ đang mở. Bản bỏ không quá nhiều thì xoá bớt, bản đã lưu ra máy xoá trước */
+/* bản mới nhất không thẻ nào đang dùng; others: còn bản khác đang nằm ở thẻ đang mở. Bản bỏ không quá nhiều thì chuyển bớt sang Ảnh đã chỉnh */
 async function list() {
   const all = (await tx('readonly', (s, out) => { const r = s.getAll(metas()); r.onsuccess = () => out(r.result); })).filter(good).sort((a, b) => b.at-a.at), used = await inUse(), now = Date.now(), idle = all.filter(m => !used.has(m.id) && !(m.up <= now && m.up > now-UPD)); // bản của thẻ đang tải lại để cập nhật: để yên cho thẻ đó
   const top = idle.find(m => !m.saved) || idle[0] || null; // bản chưa lưu được mời trước bản đã lưu
-  for (const m of idle.filter(q => q !== top).sort((a, b) => !!a.saved-!!b.saved).slice(MAX-1)) clear(m.id).catch(() => {}); return { m:top, others:all.length > idle.length };
+  for (const m of idle.filter(q => q !== top).sort((a, b) => !!a.saved-!!b.saved).slice(MAX-1)) archive(m.id).catch(() => {}); return { m:top, others:all.length > idle.length };
 }
 const has = id => tx('readonly', (s, out) => { const r = s.get(mk(id)); r.onsuccess = () => out(!!good(r.result)); });
 /* lấy bản dở về cho thẻ này: đổi sang mã mới trong cùng giao dịch nên hai thẻ bấm cùng lúc thì chỉ một thẻ được. Thiếu ảnh thì xoá luôn vì không mở được nữa */
@@ -38,7 +51,7 @@ const wipe = (s, m) => { for (const k of m.keys) s.delete(bk(m.box, k)); };
 /* known: ảnh nào của bản nào đã nằm trong kho. parts: [[khoá, Blob]]; ảnh đã ghi thì không ghi lại, ảnh không còn dùng thì xoá */
 const known = new Map(); let tight = false;
 const size = (parts, have) => parts.reduce((a, [k, b]) => a+(have.includes(k) ? 0 : b.size), 0);
-function save(s, m, parts, r) { const box = r ? r.box : m.id, had = r ? r.keys : [], keys = parts.map(p => p[0]); for (const [k, b] of parts) if (!had.includes(k)) s.put(b, bk(box, k)); for (const k of had) if (!keys.includes(k)) s.delete(bk(box, k)); s.put({ ...m, v:V, box, keys }, mk(m.id)); return { box, keys }; }
+function save(s, m, parts, r) { const box = r ? r.box : m.id, had = r ? r.keys : [], keys = parts.map(p => p[0]); for (const [k, b] of parts) if (!had.includes(k)) s.put(b, bk(box, k)); for (const k of had) if (!keys.includes(k)) s.delete(bk(box, k)); s.put({ ...m, v:V, box, keys, bytes:size(parts, []) }, mk(m.id)); return { box, keys }; }
 /* stale: đã có lần ghi mới hơn thì bỏ lần này */
 async function write(m, parts, stale) {
   const r0 = known.get(m.id), need = size(parts, r0 ? r0.keys : []);
@@ -97,5 +110,5 @@ const batch = {
   tidy:(id, keys = []) => loTx(id, (s, m) => { if (m) loCut(s, m, o => o.sent || keys.includes(o.k)); }),
   drop:id => loTx(id, (s, m) => { if (m) loCut(s, m, () => true); }),
 };
-window.Draft = { list, has, take, write, writeNow, clear, forget, hold, free, collage, batch };
+window.Draft = { archive, gallery, list, has, take, write, writeNow, clear, forget, hold, free, collage, batch };
 })();

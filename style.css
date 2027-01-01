@@ -86,7 +86,8 @@ main{flex:1;min-height:0;display:flex;flex-direction:column}
 .start{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin:16px 0 12px}
 .start button{min-height:52px;min-width:190px;font-size:16px}
 #empty .safe{font-size:13px}
-#install{background:none;color:var(--soft);font-size:13px;text-decoration:underline;text-underline-offset:3px;white-space:normal;flex:none}
+#bk0,#install{background:none;color:var(--soft);font-size:13px;text-decoration:underline;text-underline-offset:3px;white-space:normal;flex:none}
+#bkNow{flex:none;font-size:13px;color:var(--accent);white-space:normal}.item.bk-now{color:var(--accent)}.mv-code{margin-bottom:12px}
 #installMenu{color:var(--soft);font-size:13px;font-weight:400}
 /* bảng hướng dẫn cài (js/install.js) */
 .in{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;padding:max(12px,env(safe-area-inset-top)) env(safe-area-inset-right) 0 env(safe-area-inset-left);background:#000a}
@@ -255,7 +256,13 @@ input[type=range]::-moz-range-thumb{width:var(--thumb);height:var(--thumb);borde
 .bt-list .run span{color:var(--ink)}.bt-list .bad span{color:#ff8a9f}
 .bt-foot{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}.bt-foot button{flex:1 1 auto;min-width:min(150px,45%);min-height:48px}
 .bt-toast{position:absolute;left:50%;top:calc(max(8px,env(safe-area-inset-top)) + 48px);z-index:2;transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);padding:11px 18px;border-radius:14px;background:#2c2c32;box-shadow:0 8px 30px #000a}
-/* chuyển sang máy khác (js/move.js) */
+/* ảnh đã chỉnh (js/gallery.js) */
+.gl .bt-top h2{flex:1}.gl .bt-top [data-a=sel]{font-size:13px;min-height:44px}
+.gl-in{flex:1;min-height:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));align-content:start;gap:8px;overflow:hidden auto;overscroll-behavior:contain;touch-action:pan-y;padding:3px}
+.gl-i{position:relative;display:block;min-height:0;padding:0;border-radius:12px;overflow:hidden;background:var(--card);font-size:12px;font-weight:400}
+.gl-i img{display:block;width:100%;aspect-ratio:1;object-fit:cover}.gl-i span{display:block;padding:6px 4px;color:var(--soft)}
+.gl-i[aria-pressed=true]{outline:2px solid var(--accent);outline-offset:0}.gl-i[aria-pressed]::after{content:"";position:absolute;top:7px;right:7px;width:20px;height:20px;border-radius:50%;border:2px solid #fff;background:#0006;box-sizing:border-box}.gl-i[aria-pressed=true]::after{background:var(--accent)}
+/* sao lưu, chuyển máy (js/move.js) */
 .mv-in{flex:1;min-height:0;overflow:hidden auto;overscroll-behavior:contain;touch-action:pan-y;padding:2px}.mv p{margin:0 0 12px}
 .mv section{margin:0 0 12px;padding:14px;border-radius:18px;background:var(--card)}.mv h3{margin:0 0 4px;font-size:15px}.mv-out{text-align:center;text-wrap:pretty}
 .mv textarea{display:block;width:100%;margin:0 0 12px;padding:12px 14px;border:0;border-radius:12px;resize:none;background:var(--fill);color:var(--ink);font:inherit;font-size:16px;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text;-webkit-touch-callout:default}

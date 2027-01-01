@@ -20,7 +20,7 @@ function kind(ua, plat = '', touch = 0) {
 }
 const host = ua => /Zalo/i.test(ua) ? 'Zalo' : /Messenger/i.test(ua) ? 'Messenger' : /Instagram/i.test(ua) ? 'Instagram' : /musical_ly|trill|Bytedance|TikTok/i.test(ua) ? 'TikTok' : /Snapchat/i.test(ua) ? 'Snapchat' : /Twitter for iP/i.test(ua) ? 'X' : /FBA[NV]|FB_IAB|FBIOS/i.test(ua) ? 'Facebook' : 'một app khác';
 
-const LOSE = 'Bộ lọc yêu thích và công thức đã lưu ở đây không tự sang app đã cài. Muốn mang theo, mở một ảnh, vào Bộ lọc, Công thức của tôi, bấm Chuyển sang máy khác nhé.', NOADD = 'Không thấy mục Thêm vào MH chính? Mở link này bằng Safari.';
+const LOSE = 'Bộ lọc yêu thích và công thức đã lưu ở đây không tự sang app đã cài. Muốn mang theo, bấm Sao lưu và khôi phục ở màn hình đầu để lưu ra tệp, rồi vào app mới chọn lại tệp đó nhé.', NOADD = 'Không thấy mục Thêm vào MH chính? Mở link này bằng Safari.';
 const rest = [[I.plus, 'Kéo xuống, chọn Thêm vào MH chính', 'Không thấy thì bấm Xem thêm hoặc Sửa tác vụ.'], [I.add, 'Bấm Thêm ở góc trên', 'Có công tắc mở như ứng dụng web thì cứ để bật.'], [I.app, 'Mở Meitan từ biểu tượng mới', 'Biểu tượng nằm ngoài màn hình chính, như mọi app khác.']];
 const GUIDE = {
   safari:() => ({ steps:[[I.share, 'Bấm nút Chia sẻ của Safari', 'Không thấy thì bấm nút ba chấm trước.'], ...rest] }),

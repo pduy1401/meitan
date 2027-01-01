@@ -30,7 +30,7 @@
     <button type="button" id="reset" aria-label="Về ảnh gốc" disabled><span>Về ảnh gốc</span></button>
   </div>
   <div class="save"><button type="button" class="primary" id="save" aria-expanded="false" aria-controls="saveMenu" disabled>Lưu ảnh</button>
-    <div id="saveMenu" hidden><b>Cỡ ảnh</b><div id="sizes"></div><button type="button" id="jpg">JPG, tệp nhẹ</button><button type="button" id="png">PNG, nét nhất</button><button type="button" class="ver" hidden>Kiểm tra bản mới</button><button type="button" id="installMenu" hidden>Thêm vào màn hình chính</button></div></div>
+    <div id="saveMenu" hidden><b>Cỡ ảnh</b><div id="sizes"></div><button type="button" id="jpg">JPG, tệp nhẹ</button><button type="button" id="png">PNG, nét nhất</button><button type="button" id="galMenu">Ảnh đã chỉnh</button><button type="button" class="ver" hidden>Kiểm tra bản mới</button><button type="button" id="installMenu" hidden>Thêm vào màn hình chính</button></div></div>
   <div id="upd" role="status" hidden><button type="button" id="updGo">Có bản mới · Cập nhật</button><button type="button" id="updNo">Để sau</button></div>
 </header>
 <main>
@@ -51,10 +51,12 @@
         </svg>
         <p class="lead"><span class="wide">Kéo ảnh vào đây</span><span class="small">Chọn ảnh để bắt đầu</span></p>
         <p><span class="wide">hoặc dán bằng Ctrl+V. </span>Nhận cả ảnh HEIC của iPhone.</p>
-        <div id="draft" hidden><img alt="Ảnh nhỏ xem trước"><p><b>Bản đang làm dở</b><span id="draftAt"></span><span id="draftNote">Chỉ nằm trên máy này, không tải lên mạng. Mở ảnh khác thì bản này bị xoá.</span></p>
+        <div id="draft" hidden><img alt="Ảnh nhỏ xem trước"><p><b>Bản đang làm dở</b><span id="draftAt"></span><span id="draftNote">Chỉ nằm trên máy này, không tải lên mạng. Mở ảnh khác thì bản này vẫn nằm trong Ảnh đã chỉnh.</span></p>
           <button type="button" id="draftGo">Mở lại bản đang làm dở</button><button type="button" id="draftDel">Xoá</button></div>
-        <div class="start"><button type="button" class="primary" id="open2">Chọn ảnh</button><button type="button" id="id0">Ảnh thẻ</button><button type="button" id="collage0">Ghép ảnh</button></div>
+        <div class="start"><button type="button" class="primary" id="open2">Chọn ảnh</button><button type="button" id="id0">Ảnh thẻ</button><button type="button" id="collage0">Ghép ảnh</button><button type="button" id="gal0" hidden>Ảnh đã chỉnh</button></div>
         <p class="safe">Ảnh được xử lý ngay trên máy bạn, không tải lên mạng. Bản đang làm dở cũng chỉ giữ trên máy này.</p>
+        <button type="button" id="bkNow" hidden>Có thay đổi chưa sao lưu · Sao lưu ngay</button>
+        <button type="button" id="bk0" hidden>Sao lưu và khôi phục</button>
         <button type="button" id="install" hidden>Thêm vào màn hình chính</button>
         <button type="button" class="ver" hidden>Kiểm tra bản mới</button>
       </div>
@@ -86,6 +88,7 @@
 <script src="js/layers.js"></script>
 <script src="js/draft.js"></script>
 <script src="js/batch.js"></script>
+<script src="js/gallery.js"></script>
 <script src="js/move.js"></script>
 <script src="js/find.js"></script>
 <script src="js/app.js"></script>
