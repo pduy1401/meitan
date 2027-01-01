@@ -12,7 +12,7 @@ const cap = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(no, ms
 
 const label = () => { for (const b of document.querySelectorAll('.ver')) { b.hidden = false; b.textContent = fresh ? 'Có bản mới · Cập nhật' : (mine ? `Bản ${mine} · ` : '')+'Kiểm tra bản mới'; } const t = $('#vtag'); if (t) { t.hidden = !mine; t.textContent = `Bản ${mine}`; t.classList.toggle('old', !!fresh); } if (mine) $('h1').dataset.v = `Bản ${mine}`; };
 /* chạm vào số bản: nói đang dùng bản nào, kèm mã ngắn để chụp gửi khi có lỗi (cách tách người, luồng phụ chạy P hay tắt T, bản iOS) */
-const about = () => { const i = App.det && App.det.info || {}, v = (/OS (\d+)_(\d+)/.exec(navigator.userAgent) || []).slice(1).join('.'); return `Bạn đang dùng Bản ${mine}${fresh ? ', đã có bản mới hơn' : ''}. Mã máy: ${[i.why || (i.people ? '0' : 'K')+(Detect.cpu ? 'L' : 'M'), Shape.wallHere ? 'T' : 'P', v].filter(Boolean).join('-')}`; };
+const about = () => { const i = App.det && App.det.info || {}, v = (/OS (\d+)_(\d+)/.exec(navigator.userAgent) || []).slice(1).join('.'); return `Bạn đang dùng Bản ${mine}${fresh ? ', đã có bản mới hơn' : ''}. Mã máy: ${[i.why || (i.people ? '0' : 'K')+(Detect.cpu ? 'L' : 'M'), Shape.wallHere ? 'T' : 'P', v, App.probe && App.probe()].filter(Boolean).join('-')}`; };
 /* đang vẽ hay đang kéo thì đợi, vì nút hiện ra làm khung ảnh đổi cỡ */
 function show() { clearTimeout(showT); const b = $('#upd'); if (!fresh || fresh === later || going) { b.hidden = true; return; } if (b.hidden && App.hands) { showT = setTimeout(show, 600); return; } b.hidden = false; }
 

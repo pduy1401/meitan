@@ -82,6 +82,17 @@ async function hands(src, full, poses) {
   } catch (e) { const old = hand; hand = null; close(old); throw e; }
   finally { runs--; rest(); }
 }
+/* mặt nạ người có ôm ít nhất một khuôn mặt không (mũi, hai má, giữa mày, dưới môi). Không ôm mặt nào thì khoá nền sẽ giữ yên luôn khuôn mặt, kéo thanh nào cũng đứng im.
+   Nhận canvas mặt nạ, hoặc { w, h, data } là khoảng cách tới người của Shape.distField */
+const MIDFACE = [1, 50, 280, 9, 200];
+function sees(m, faces) {
+  if (!faces.length) return true; if (!m) return false; const w = m.w || m.width, h = m.h || m.height; if (!w || !h) return false; let d; try { d = m.data || m.getContext('2d').getImageData(0, 0, w, h).data; } catch { return false; }
+  let any = false; for (const f of faces) { let n = 0, all = 0; for (const i of MIDFACE) { const x = f[i][0]*w|0, y = f[i][1]*h|0; if (x < 0 || y < 0 || x >= w || y >= h) continue; all++; const o = y*w+x; if (m.data ? d[o*2] < .006 : Math.max(d[o*4+1], d[o*4+2]) > 110) n++; } if (!all) continue; any = true; if (n*2 > all) return true; } return !any;
+}
+/* bản sao của mặt nạ người và tóc, để ngoài canvas: iPhone thiếu bộ nhớ có thể xoá trắng canvas mà không báo */
+const spare = c => c ? { w:c.width, h:c.height, data:c.getContext('2d').getImageData(0, 0, c.width, c.height).data } : null;
+const redo = s => { const c = Shape.mk(s.w, s.h); c.getContext('2d', { willReadFrequently:true }).putImageData(new ImageData(new Uint8ClampedArray(s.data), s.w, s.h), 0, 0); return c; };
+const keep = (d, src) => { try { if (src) mendNeck(src, d); if (d.info.people) d.spare = { seg:spare(d.seg), hair:spare(d.hair) }; } catch (e) { console.warn(e); } return d; };
 const avg = (f, i) => f.reduce((s, p) => s + p[i], 0) / f.length;
 
 let dull = 0;
@@ -111,7 +122,7 @@ async function run(src) {
   }
   faces.sort((a, b) => avg(a, 0)-avg(b, 0));
   // mặt nạ da = da mặt + da người
-  let seg = null, hair = null, people = false; const split = async pic => { const res = await D.seg.segment(pic), ms = res.confidenceMasks; seg = hair = null; people = false; flat = true;
+  let seg = null, hair = null, people = false, raw = true; const split = async pic => { const res = await D.seg.segment(pic), ms = res.confidenceMasks; seg = hair = null; people = false; flat = true;
   if (ms && ms.length >= 4) {
     const bg = ms[0].getAsFloat32Array(), a = ms[2].getAsFloat32Array(), b = ms[3].getAsFloat32Array(), w = ms[2].width, h = ms[2].height, c = Shape.mk(w, h), x = c.getContext('2d'), d = x.createImageData(w, h);
     { let lo = 2, hi = -1; for (let i = 0; i < bg.length; i += 7) { const q = bg[i]; if (q < lo) lo = q; if (q > hi) hi = q; } flat = !(hi-lo > .2); } // cả tấm một mức: bộ tách hỏng chứ không phải ảnh không có người
@@ -123,6 +134,7 @@ async function run(src) {
     { const t = ms[1].getAsFloat32Array(); for (let i = 0; i < t.length; i++) d.data[i*4] = d.data[i*4+1] = d.data[i*4+2] = Math.min(1, t[i])*255; x.putImageData(d, 0, 0); hair = Shape.mk(seg.width, seg.height); hair.getContext('2d').drawImage(c, 0, 0, hair.width, hair.height); }
     // đồ đội đầu, và cả búi tóc nhiều khi, bị xếp vào nhóm "khác" (ms[5]): kênh G của ảnh phụ
     const top = Shape.mk(seg.width, seg.height); { const t = ms[1].getAsFloat32Array(), u = ms[5] ? ms[5].getAsFloat32Array() : t; for (let i = 0; i < t.length; i++) { d.data[i*4] = Math.min(1, t[i])*255; d.data[i*4+1] = Math.min(1, u[i]+t[i])*255; } x.putImageData(d, 0, 0); top.getContext('2d').drawImage(c, 0, 0, top.width, top.height); }
+    raw = sees(seg, faces) || faces.some(f => under(seg, f, W, H, 1, .1, .45) > .45); // xét trước khi keepPeople tô kín lòng khuôn mặt, không thì bản hỏng cũng trông như đúng
     const found = keepPeople(seg, faces, poses, top); top.width = 0;
     { const q = seg.getContext('2d').getImageData(0, 0, seg.width, seg.height).data; let m = 0; for (let i = 1; i < q.length; i += 4) if (q[i] > 128) m++; people = found && m > q.length/4*.004; }
   }
@@ -139,10 +151,12 @@ async function run(src) {
   // vẫn chưa được: khoanh từng người bằng một lần chạm vào thân hoặc mặt, sát viền hơn hẳn cách đoán
   if (!people && some && window.Lite) try { const g = await touched(src, faces, poses); if (g) { seg = g; hair = null; people = true; way = 6; } } catch (e) { console.warn(e); }
   if (!people && some) { const g = guess(src, faces, poses); if (g) { seg = g; hair = null; people = true; way = 9; } } if (!people && hurt && !some) throw hurt;
+  // có vùng người mà hụt cả mặt lẫn cổ: đắp thêm bản đoán theo mốc mặt vào, nhanh hơn hẳn dựng lại bộ tách
+  if (people && !raw) { const g = guess(src, faces, poses); if (g) { const x = seg.getContext('2d'); x.save(); x.globalCompositeOperation = 'lighten'; x.imageSmoothingQuality = 'high'; x.drawImage(g, 0, 0, seg.width, seg.height); x.restore(); g.width = 0; } }
   im.width = sq.width = 0; // trả bộ nhớ canvas ngay, không đợi trình duyệt dọn
   const more = analyse(src, faces, seg), feet = poses.flatMap(p => [p[27], p[28]].filter(k => k[2] > .5 && k[1] < 1));
   more.info.people = people; more.info.way = way; more.info.why = way ? way+(D.seg.lite ? 'L' : 'M')+(hurt ? 'x' : flat ? '0' : '') : ''; more.info.weak = people && (way === 9 || thin(seg, faces, W, H)); more.info.focus = faces.length ? [more.info.flash[0], Math.min(.6, more.info.flash[1]+.2)] : [.5, .5]; more.info.ground = feet.length ? Math.min(1, Math.max(...feet.map(k => k[1]))+.02) : 0;
-  return { faces, poses, ...more, ...hairOf(src, hair, more.info, faces) };
+  return keep({ faces, poses, ...more, ...hairOf(src, hair, more.info, faces) }, src);
 }
 
 /* bộ nhận diện hỏng giữa chừng thì bỏ đi, lần mở ảnh sau dựng lại từ đầu */
@@ -244,6 +258,22 @@ function keepPeople(seg, faces, poses, extra) {
   x.putImageData(im, 0, 0);
   return true;
 }
+/* phần diện tích ngay dưới cằm (từ t0 tới t1 lần chiều cao mặt) mà kênh ch của mặt nạ nhận; ảnh cắt sát cằm thì trả null */
+function under(seg, f, W, H, ch, t0, t1) {
+  const w = seg.width, h = seg.height, d = seg.getContext('2d').getImageData(0, 0, w, h).data, c = [f[152][0]*W, f[152][1]*H], v = [c[0]-f[10][0]*W, c[1]-f[10][1]*H]; let n = 0, m = 0;
+  for (let j = 0; j < 8; j++) for (let i = -3; i <= 3; i++) { const t = t0+(t1-t0)*j/7, s = i*.07, x = (c[0]+v[0]*t-v[1]*s)/W, y = (c[1]+v[1]*t+v[0]*s)/H; if (x < 0 || y < 0 || x >= 1 || y >= 1) continue; n++; if (d[((y*h|0)*w+(x*w|0))*4+ch] > 128) m++; }
+  return n > 27 ? m/n : null;
+}
+/* bộ tách người bỏ sót cổ, hoặc xếp da cổ vào quần áo: khoá nền sẽ giữ yên cả vùng dưới cằm, kéo Nọng cằm hay Mỡ dưới hàm mà hình đứng im.
+   Lấy phần cổ từ bản đoán theo mốc mặt và màu da đắp vào. Trả về true nếu có sửa */
+function mendNeck(src, d) {
+  const { seg, faces, poses } = d; if (!seg || !d.info.people || !faces.length) return false; const W = src.width, H = src.height, w = seg.width, h = seg.height, big = Math.max(...faces.map(f => Shape.frame(f, W, H).fw));
+  const need = faces.map(f => { if (Shape.frame(f, W, H).fw < big*.4) return 0; const a = under(seg, f, W, H, 1, .06, .34); if (a === null) return 0; if (a < .45) return 2; const b = under(seg, f, W, H, 0, .04, .18); return b !== null && b < .25 ? 1 : 0; }); if (!need.some(Boolean)) return false;
+  const g = guess(src, faces, poses); if (!g) return false; const c = Shape.mk(w, h), x = c.getContext('2d', { willReadFrequently:true }); x.drawImage(seg, 0, 0); const I = x.getImageData(0, 0, w, h), D = I.data, t = Shape.mk(w, h), y = t.getContext('2d', { willReadFrequently:true }); y.imageSmoothingQuality = 'high'; y.drawImage(g, 0, 0, w, h); const G = y.getImageData(0, 0, w, h).data; let any = false; const e = q => (q = Math.max(0, Math.min(1, q)), q*q*(3-2*q));
+  faces.forEach((f, n) => { if (!need[n]) return; if (need[n] < 2 && !(under(g, f, W, H, 0, .04, .18) > .12)) return; any = true; // bản đoán cũng không thấy da dưới cằm (khăn, râu kín) thì để nguyên; cổ áo ôm sát thì chỉ hở một dải hẹp
+    const a = f[152][0]*W, b = f[152][1]*H, X = a-f[10][0]*W, Y = b-f[10][1]*H, l = X*X+Y*Y; for (let j = 0, k = 0; j < h; j++) for (let i = 0; i < w; i++, k += 4) { const p = (i+.5)/w*W-a, q = (j+.5)/h*H-b, u = (p*X+q*Y)/l, s = Math.abs(q*X-p*Y)/l; if (u < -.45 || u > .7 || s > .55) continue; const z = e((u+.45)/.12)*e((.7-u)/.15)*e((.55-s)/.1); D[k] = Math.max(D[k], G[k]*z); for (const c of [1, 2]) D[k+c] = Math.max(D[k+c], G[k]*z); if (need[n] > 1) { D[k+1] = Math.max(D[k+1], G[k+1]*z); D[k+2] = Math.max(D[k+2], G[k+2]*z); } } });
+  g.width = t.width = 0; if (!any) return false; x.putImageData(I, 0, 0); d.seg = c; d.info.neck = 'C'; return true;
+}
 /* bộ tách nền bỏ sót: ngay dưới cằm gần như không có người. Ảnh cắt sát cằm thì không xét */
 function thin(seg, faces, W, H) {
   const w = seg.width, h = seg.height, d = seg.getContext('2d').getImageData(0, 0, w, h).data;
@@ -290,5 +320,5 @@ function analyse(src, faces, seg) {
   if (faces.length) { const m = i => faces.reduce((t, f) => t+avg(f, i), 0)/faces.length, big = Math.max(...faces.map(f => Shape.frame(f, W, H).fw))/W; flash = [m(0), m(1), Math.min(1.6, Math.max(.6, big*4.5))]; }
   return { seg: seg || blank, info: { flash, skinRef: sd || [.85, .68, .58], lipMean: lips.length ? lips[lips.length>>1] : .45, mean, rough: rn ? rough/rn : .03 } };
 }
-window.Detect = { guess, touched, get cpu() { return cpu; }, warm, loadHand, hands, get loaded() { return ok; }, get ever() { return ever; }, get pending() { return !!ready && !ok; }, get step() { return step(); }, get saved() { return Promise.all(saved); }, load, free, run: safeRun, analyse, hairOf };
+window.Detect = { guess, touched, sees, redo, keep, mendNeck, get cpu() { return cpu; }, warm, loadHand, hands, get loaded() { return ok; }, get ever() { return ever; }, get pending() { return !!ready && !ok; }, get step() { return step(); }, get saved() { return Promise.all(saved); }, load, free, run: safeRun, analyse, hairOf };
 })();
