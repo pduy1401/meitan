@@ -282,8 +282,15 @@ function findHands(now) {
 /* phần tách người bỏ sót bàn tay thì khoá nền sẽ giữ yên luôn bàn tay: tô thêm hình bàn tay vào vùng người, chỉ dùng cho khoá nền */
 function handMask() {
   if (!det.info.people || !det.hands || !det.mask || det.mask.hands === det.hands) return false; const m = det.mask, c = m.canvas, D = m.dist || (m.dist = Shape.distField(c, m.img, m.hair)), L = det.hands.filter((H, i) => !handGone(i) && Hands.lost(H, D)); m.hands = det.hands; if (!L.length) return false;
-  const t = Shape.mk(c.width, c.height), x = t.getContext('2d', { willReadFrequently:true }); x.drawImage(c, 0, 0); x.fillStyle = '#fff'; for (const H of L) Hands.stamp(x, H, t.width, t.height); m.dist = Shape.distField(t, m.img, m.hair); t.width = 0; return true;
+  const q = m.pre; if (q && q.hands === det.hands && q.lost === L.length) { m.dist = q.far; return true; } const t = handSeg(c, L); m.dist = Shape.distField(t, m.img, m.hair); t.width = 0; return true;
 }
+const handSeg = (c, L) => { const t = Shape.mk(c.width, c.height), x = t.getContext('2d', { willReadFrequently:true }); x.drawImage(c, 0, 0); x.fillStyle = '#fff'; for (const H of L) Hands.stamp(x, H, t.width, t.height); return t; };
+/* tính trước khoảng cách tới người cho ảnh gốc mới nb, vừa làm vừa nhường màn hình; compose dùng lại nên không đứng máy. rest: trả về true là thôi */
+async function preMask(nb, ps, rest) {
+  const D = nb.det, holes = ps.filter(p => p.bg && p.hole), im = nb.src0; if (!D.info.people) return true; const c = holes.length ? cutSeg(holes, D) : D.seg, q = { p:ps, seg:D.seg, dist:await Shape.distSoon(rest, c, im, D.hair), hands:D.hands, lost:0 }; if (!q.dist) return false;
+  const L = (D.hands || []).filter(H => Hands.lost(H, q.dist)); if (L.length) { const t = handSeg(c, L); q.lost = L.length; q.far = await Shape.distSoon(rest, t, im, D.hair); t.width = 0; } if (holes.length) c.width = 0; if (L.length && !q.far) return false; nb.pre = q; return true;
+}
+const maskOf = (canvas, img) => { const q = base.pre && base.pre.p === patches && base.pre.seg === det.seg ? base.pre : null; return { canvas, img, hair:det.hair, ...(q ? { pre:q, dist:q.dist } : {}) }; };
 const handMiss = () => handOn(S) && !det.hands && !det.failed;
 addEventListener('online', () => { if (src && det.handErr) { det.handErr = false; if (tab === 'body' && !live && !stroke) panel(); draw(); } });
 const handBrush = c => { const b = btn(c, 'Mở Nắn tay'); b.onclick = () => { brush.mode = 'shrink'; openTab('brush'); }; return b; };
@@ -303,13 +310,18 @@ function handPanel(opts, bar, hint) {
 let queued = false, lastCt = '', lastMk = '', lateMk = '', lastPt = null, lastLut = null;
 function draw() { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; paint(true); }); } }
 const skinMap = () => det.info.people && det.mask ? det.mask.canvas : null; // không nhận ra người thì khỏi dùng mặt nạ
-const neckFrom = () => ({ img:src, seg:skinMap(), hair:det.hair, tag:patches, base }); // nguồn để dựng lại da dưới cằm
+const neckFrom = () => ({ img:det.own || src, seg:skinMap(), hair:det.hair, tag:patches, base }); // nguồn để dựng lại da dưới cằm
+/* phần nền dựng sẵn sau viền hàm, cổ; ms: xem Shape.wallFill, 0 là chỉ hỏi xem xong chưa */
+const wallOf = ms => det.info.people && det.mask && det.mask.dist && det.faces.length ? Shape.wallFill(det.faces, { ...neckFrom(), img:det.mask.img, dist:det.mask.dist }, ms) : null;
+/* bản sắp lưu có cần phần nền ấy không */
+const wallDue = () => (S.g.lockBg ?? 1) > 0 && !(S.g.bgNew > 0) && !(S.g.bgBlur > 0) && S.faces.some(f => Object.values(f).some(v => typeof v === 'number' && v)) && wallOf(0) !== null;
 function warpOf(st, w, h) {
   const body = [], face = [], F = look(st.faces), near = seenFaces(), poses = det.poses.filter((_, i) => !det.goneP[i]);
   poses.forEach(p => body.push(...Shape.bodyOps(p, st.g, w, h))); near.forEach(f => body.push(...Shape.headOps(f, poses, st.g, w, h, near)));
   det.faces.forEach((f, i) => face.push(...Shape.faceOps(f, F[i] || {}, w, h, near)));
   let edge = Shape.edgeField(det.faces, F, w, h, skinMap(), det.hair); if (det.hands && handOn(st)) edge = Hands.field(det.hands, handVals(st), near, edge, w, h, (st.g.lockBg ?? 1) > 0 && det.info.people && !(st.g.bgNew > 0) ? det.mask.dist : null);
-  return { body, face, edge, lock:(st.g.lockBg ?? 1) > 0, lockS:near.length ? clamp(Math.max(...near.map(f => Shape.frame(f, w, h).fw))/Math.max(w, h)/.25, .15, 1) : 1, ...Shape.stretch(st.g, st.zones, h) };
+  const wall = (st.g.lockBg ?? 1) > 0 && !(st.g.bgBlur > 0) ? wallOf(0) : null; if (wall === undefined || (wall && wall.old)) idle(shown); // vừa xoá gì đó gần cổ thì dựng lại; nền làm mờ có quầng sát viền cũ nên giữ cách cũ
+  return { body, face, edge, wall, lock:(st.g.lockBg ?? 1) > 0, lockS:near.length ? clamp(Math.max(...near.map(f => Shape.frame(f, w, h).fw))/Math.max(w, h)/.25, .15, 1) : 1, ...Shape.stretch(st.g, st.zones, h) };
 }
 const plainBack = st => !!st.id && st.g.bgNew === 1; // ảnh thẻ: nền trắng, xanh giữ đúng màu dù ảnh đang chỉnh màu
 function applyTo(E, st, w, h) {
@@ -474,10 +486,13 @@ function srcPoint(q, W) {
   const run = L => { for (const o of L) { const dx = x-o[0], dy = y-o[1], a = dx*o[4]+dy*o[5], b = dy*o[4]-dx*o[5], t = (a/o[2])**2+(b/o[3])**2; if (t >= 1) continue; const k = (1-t)**2, m = (a*o[8]-o[10])*k, n = (b*o[9]-o[11])*k; x += m*o[4]-n*o[5]; y += m*o[5]+n*o[4]; } };
   run(W.body); if (W.edge) { const d = at(W.edge, x/w, y/h); x += d[0]*w; y += d[1]*h; } run(W.face);
   // hai bước cuối giống hệt FS_FINAL: khoá nền rồi chặn ở mép ảnh
-  let mx = x-bx, my = y-by; const L = Math.hypot(mx, my)/Math.max(w, h), D = W.lock && det.info.people && !swapped() && det.mask.dist;
+  const X = x, Y = y; let mx = x-bx, my = y-by; const L = Math.hypot(mx, my)/Math.max(w, h), D = W.lock && det.info.people && !swapped() && det.mask.dist;
   if (D && L > 1e-6) { const ls = W.lockS ?? 1, [sp, sure] = at(D, x/w, y/h), gr = clamp((at(D, bx/w, by/h)[0]-sp)/L, 0, 1), t = clamp((sp-.005*ls)/(L*(2.6-1.3*gr)+.004*ls), 0, 1), u = clamp((sp-.005*ls)/(L*2+.004*ls), 0, 1);
     const a = t*t*(3-2*t), b = u < .5 ? u*4/3 : 1-(1-u)*(1-u)*4/3, k = 1-a-(Math.max(a, b)-a)*sure*(1-gr); mx *= k; my *= k; }
   const lim = (m, b, n) => { const r = Math.min(Math.abs(m)/(Math.max(m >= 0 ? n-b : b, 0)*.7+1e-4), 1e4); return b+m/Math.sqrt(Math.sqrt(1+r**4)); };
+  // nền đứng yên sau viền (wall trong FS_FINAL): chạm vào nền thì lấy đúng chỗ đó, chạm vào người thì lấy chỗ đã nắn
+  const A = D && W.wall && W.wall.data ? W.wall : null, cell = (x, y) => { const i = Math.floor((x/w-A.box[0])/A.box[2]*A.w), j = Math.floor((y/h-A.box[1])/A.box[3]*A.h), o = (j*A.w+i)*4; return i < 1 || j < 1 || i > A.w-2 || j > A.h-2 ? [0, 0, 0] : [A.data[o], A.data[o+1], A.data[o+2]]; };
+  if (A && L*Math.max(cv.width, cv.height) > .9) { const c = cell(bx, by); if (c[2] >= 16) { const px = lim(X-bx, bx, w), py = lim(Y-by, by, h), z = cell(px, py); return at(D, px/w, py/h)[0] < .0043*(W.lockS ?? 1) || z[0] || z[1] ? [px, py] : [bx+c[0]*w, by+c[1]*h]; } }
   return [lim(mx, bx, w), lim(my, by, h)];
 }
 function startErase(q, kind = 'erase') {
@@ -603,23 +618,27 @@ async function sharpenUp(amt) {
   if (pend || live) commit(); setBefore(false); const h = hdLive(), id = shown, from = h ? h.from : base, P = h ? h.patches : patches, B = $('#busy'), now0 = history[hpos]; if (h ? h.amt === amt : !amt) return; const rep = !!(h ? h.was : S.hd); // đã làm nét một lần rồi: giữ nguyên cỡ và làm rất nhẹ, kẻo vết giả dồn lại
   // đổi mức ngay sau khi làm nét thì thay luôn bước đó: chỉ một lần hoàn tác
   const swap = h && hpos > 0 && now0.base === base && history[hpos-1].base === from && history[hpos-1].patches === P && now0 !== entry && now0 !== entry0;
-  const put = (b, ps) => { base = b; det = b.det; patches = ps; if (swap) hpos--; compose(); thumbs(); commit(); panel(); draw(); };
-  if (!amt) { if (h.was) S.hd = h.was; else delete S.hd; put(from, P); return; }
+  // rest: nghỉ một lượt cho màn hình vẽ; true là ảnh khác đã mở, bỏ hết
+  const rest = () => new Promise(q => setTimeout(q)).then(() => id !== shown), end = () => { busy = false; if (swap) hpos--; commit(); panel(); draw(); };
+  const put = (b, ps) => { base = b; det = b.det; patches = ps; compose(); };
+  if (!amt) { if (h.was) S.hd = h.was; else delete S.hd; put(from, P); thumbs(); end(); return; }
   let halt = false, tmp = null, r = hdRes, wait; const stop = hdStop || (hdStop = btn('primary', 'Dừng')); if (!stop.id) { stop.id = 'hdStop'; stage.append(stop); } stop.hidden = true; stop.onclick = () => { halt = true; stop.hidden = true; };
   busy = true; B.textContent = 'Đang làm nét ảnh…'; B.hidden = false; panel(); syncBar(); await new Promise(r => setTimeout(r, 40));
   try {
     let im = from.full0; if (id === shown && P.length) { tmp = Shape.mk(im.width, im.height); const x = tmp.getContext('2d', { willReadFrequently:true }); x.drawImage(im, 0, 0); for (const p of P) x.drawImage(p.c, p.x, p.y); im = tmp; }
     if (id === shown && !(r && r.from === from && r.patches === P && r.c.width > 1)) { hdFree(); r = null; wait = setTimeout(() => { if (id === shown) stop.hidden = false; }, 600); const M = engine.maxTex;
-      const o = { again:rep, side:Math.min(M, M > 8192 ? M/1.65 : M), skin:skinMap(), stop:() => halt || id !== shown, step:v => { if (id === shown && !opening) B.textContent = `Đang làm nét ảnh… ${Math.round(v*10)*10}%`; } };
+      const o = { again:rep, side:Math.min(M, M > 8192 ? M/1.65 : M), skin:skinMap(), stop:() => halt || id !== shown, step:v => { if (id === shown && !opening) B.textContent = `Đang làm nét ảnh… ${Math.floor(v*9.5)*10}%`; } };
       try { r = await HD.run(im, { ...o, max:rep ? 0 : HD_MAX }); } catch (e) { console.warn(e); if (id === shown) r = await HD.run(im, { ...o, max:0 }); } // thiếu bộ nhớ: làm nét ở đúng cỡ đang có
       if (r) { Object.assign(r, { from, patches:P }); if (id === shown) hdRes = r; else r.c.width = 0; } }
-    if (id !== shown) return; if (!r) { toast('Đã dừng, ảnh giữ nguyên.'); return; }
+    clearTimeout(wait); if (id !== shown) return; stop.hidden = true; if (!r || halt) { toast('Đã dừng, ảnh giữ nguyên.'); return; }
     if (amt === 'auto') amt = rep ? .45 : r.best; const note = r.smear > 2.5 ? 'Ảnh có vẻ bị rung tay nên chỉ nét thêm được một ít.' : r.blur > 3.2 ? 'Ảnh nhoè nhiều nên chỉ nét thêm được một phần.' : '';
     let f = r.c; if (amt < 1) { f = Shape.mk(r.c.width, r.c.height); const x = f.getContext('2d', { willReadFrequently:true }); x.imageSmoothingQuality = 'high'; x.drawImage(im, 0, 0, f.width, f.height); x.globalAlpha = amt; x.drawImage(r.c, 0, 0); x.globalAlpha = 1; }
     // phần đã xoá nằm sẵn trong ảnh mới, chỉ giữ lại dấu chỗ nào nay là nền
     const now = h ? h.now : P.filter(p => p.bg && p.hole).map(p => { const c = Shape.mk(p.hole.width, p.hole.height); c.getContext('2d', { willReadFrequently:true }).drawImage(p.hole, 0, 0); return { x:0, y:0, c:Shape.mk(1, 1), bg:true, hole:c }; });
     const nd = !h && det.hands && det.hands.some((_, i) => handGone(i)) ? { ...det, hands:det.hands.filter((_, i) => !handGone(i)), handPick:-1 } : det;
-    const nb = { full0:f, src0:toCanvas(f, PREVIEW), big:base.big, det:nd, hd:{ from, patches:P, now, amt, note, was:h ? h.was : S.hd } }; S.hd = amt; busy = false; put(nb, now);
+    const nb = { full0:f, src0:toCanvas(f, PREVIEW), big:base.big, det:nd, hd:{ from, patches:P, now, amt, note, was:h ? h.was : S.hd } };
+    if (await rest() || !await preMask(nb, now, rest)) { nb.src0.width = 0; if (f !== r.c) f.width = 0; if (!h) for (const p of now) p.hole.width = 0; return; }
+    S.hd = amt; put(nb, now); if (await rest()) return; thumbs(); if (await rest()) return; end();
     if (PHONE && f.width*f.height > 9e6) hdFree(); if (r.amt < .3) toast('Ảnh này vốn đã nét nên app chỉ chỉnh rất ít.');
   } catch (e) { console.error(e); if (id === shown) toast('Máy này chưa làm nét được ảnh. Bạn thử thanh Làm nét trong mục Chỉnh thêm nhé.'); }
   finally { clearTimeout(wait); stop.hidden = true; if (tmp) tmp.width = 0; if (id === shown) { busy = false; B.hidden = !opening; panel(); syncBar(); draw(); } }
@@ -639,7 +658,7 @@ function compose() {
   if (!patches.length) { full = full0; src = src0; if (PHONE) freeComp(); }
   else { if (!comp || comp.p !== patches || comp.b !== base) { freeComp(); const c = Shape.mk(full0.width, full0.height), x = c.getContext('2d', { willReadFrequently:true }); x.drawImage(full0, 0, 0); for (const p of patches) x.drawImage(p.c, p.x, p.y); comp = { b:base, p:patches, full:c, src:toCanvas(c, PREVIEW) }; }
     full = comp.full; src = comp.src; }
-  const holes = patches.filter(p => p.bg && p.hole); det.mask = holes.length ? { canvas:cutSeg(holes), img:src, hair:det.hair } : base.mask || (base.mask = { canvas:det.seg, img:src0, hair:det.hair });
+  const holes = patches.filter(p => p.bg && p.hole); det.mask = holes.length ? maskOf(cutSeg(holes), src) : base.mask || (base.mask = maskOf(det.seg, src0));
   ghosts(holes); handMask(); prepare(); engine.setField(field);
 }
 function patchSrc({ full:f, src:s }, p) {
@@ -654,8 +673,8 @@ function ghosts(holes) {
 }
 const seenFaces = () => det.faces.filter((_, i) => !det.gone[i]), look = L => L.map((s, i) => det.gone[i] ? {} : s);
 /* người đã xoá thì bỏ luôn khỏi mặt nạ, nếu không nền mờ sẽ chừa lại bóng của họ */
-function cutSeg(holes) {
-  const w = det.seg.width, h = det.seg.height, c = Shape.mk(w, h), x = c.getContext('2d', { willReadFrequently:true }); x.drawImage(det.seg, 0, 0); const im = x.getImageData(0, 0, w, h), d = im.data;
+function cutSeg(holes, D = det) {
+  const w = D.seg.width, h = D.seg.height, c = Shape.mk(w, h), x = c.getContext('2d', { willReadFrequently:true }); x.drawImage(D.seg, 0, 0); const im = x.getImageData(0, 0, w, h), d = im.data;
   for (const p of holes) { const t = Shape.mk(w, h), y = t.getContext('2d', { willReadFrequently:true }); y.drawImage(p.hole, 0, 0, w, h); const q = y.getImageData(0, 0, w, h).data; for (let i = 0; i < d.length; i += 4) if (q[i] > 40) d[i] = d[i+1] = d[i+2] = 0; }
   x.putImageData(im, 0, 0); return c;
 }
@@ -1079,9 +1098,9 @@ async function recFile(file, r, stopped) {
     const z = fitIn(bmp.width, bmp.height); f = bmp.big && z > .999 ? bmp : toCanvas(bmp, Math.max(bmp.width, bmp.height)*z); if (f !== bmp) drop(bmp); s0 = toCanvas(f, PREVIEW); trash.push(f, s0);
     let t; try { await Promise.race([Detect.load(), new Promise((_, no) => { t = setTimeout(no, 60000, new Error('slow')); })]); d = await Detect.run(s0); } catch (e) { console.warn(e); d = { faces:[], poses:[], failed:true, ...Detect.analyse(s0, [], null) }; } finally { clearTimeout(t); }
     trash.push(d.seg, d.hair); if (stopped()) return null;
-    d.mask = { canvas:d.seg, img:s0, hair:d.hair }; d.gone = d.faces.map(() => false); d.goneP = d.poses.map(() => false); let err;
+    d.own = s0; d.mask = { canvas:d.seg, img:s0, hair:d.hair }; Shape.seeNose(s0, d.faces, d.info.people ? d.seg : null); d.gone = d.faces.map(() => false); d.goneP = d.poses.map(() => false); let err;
     for (const k of [1, 1, .8, .6]) { let q = null; const was = [S, full, det, field]; // vẽ xong trong một lượt nên mượn tạm các biến của ảnh đang chỉnh
-      try { try { full = f; det = d; field = null; S = fresh(); putRec(S, r, -1); q = shoot(k); } finally { [S, full, det, field] = was; }
+      try { try { full = f; det = d; field = null; S = fresh(); putRec(S, r, -1); q = shoot(k, true); } finally { [S, full, det, field] = was; }
         const blob = await new Promise(ok => q.c.toBlob(ok, 'image/jpeg', .95)); if (!blob || bad(q.E)) throw new Error('toBlob');
         const n = 104, m = Math.min(q.c.width, q.c.height), thumb = Shape.mk(n, n), x = thumb.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(q.c, (q.c.width-m)/2, (q.c.height-m)/2, m, m, 0, 0, n, n);
         const need = makesUp(r) ? 'trang điểm' : SKIN.some(k => r.g[k]) ? 'phần da' : '', note = [need && d.failed ? `Chưa tải được bộ nhận diện nên chưa có ${need}.` : makesUp(r) && !d.faces.length ? 'Không thấy khuôn mặt nên chưa có trang điểm.' : '', k < 1 ? 'Máy thiếu bộ nhớ nên ảnh nhỏ hơn gốc.' : ''].filter(Boolean).join(' ');
@@ -1315,8 +1334,11 @@ const relate = () => { if (src && det.failed) { late(); if (tab && !busy && !liv
 addEventListener('online', () => { tries = 0; relate(); }); document.addEventListener('visibilitychange', () => { if (!document.hidden && navigator.onLine && !Detect.pending) relate(); }); // iPhone ngắt việc tải khi app nằm nền: quay lại thì tải tiếp
 async function detect(im, id) { try { await models(id); return id === shown ? await Detect.run(im) : null; } catch (e) { if (id !== shown) return null; if (e.message === 'skip') toast('Bạn chỉnh màu trước nhé. Tải xong, app tự bật phần mặt, da và dáng.'); else { console.error(e); toast(Detect.step.n ? CUT : 'Chưa tải được bộ nhận diện khuôn mặt. Kiểm tra mạng rồi vào mục Mặt bấm Thử lại.'); soon(); } return { faces:[], poses:[], failed:true, ...Detect.analyse(im, [], null) }; } }
 /* tính sẵn vùng viền và da dưới cằm từng khuôn mặt lúc rảnh, mỗi lượt một đoạn ngắn: lần kéo đầu tiên không khựng mà trong lúc tính cũng không đứng máy */
-function warm(id) { const B = base; const pre = () => { if (id !== shown) return; if (live) setTimeout(pre, 800); else engine.warm(['retouchX','bgpre','bokeh','bgmix']); }; setTimeout(pre, 500);
-  let i = 0; const go = () => { if (id !== shown || B !== base || i >= B.det.faces.length) return; const off = stroke || busy || working || saving; if (!off && Shape.prime(B.det.faces, i, src.width, src.height, neckFrom(), live ? 6 : 12)) i++; setTimeout(go, off ? 250 : 4); }; setTimeout(go, 300); }
+function warm(id) { const B = base; const pre = () => { if (id !== shown) return; if (live) setTimeout(pre, 800); else engine.warm(['retouchX','bgpre','bokeh','bgmix']); }; setTimeout(pre, 500); idle(id); }
+let idling = null;
+function idle(id) { const B = base, D = B && B.det; if (!D || idling === D) return; idling = D; const end = () => { if (idling === D) idling = null; };
+  let i = 0; const go = () => { if (id !== shown || B !== base || B.det !== D) return end(); const off = stroke || busy || working || saving; if (!off) { if (i < D.faces.length) { if (Shape.prime(D.faces, i, src.width, src.height, neckFrom(), live ? 6 : 12)) i++; }
+      else if (!i || det !== D || !det.info.people || wallOf(live ? 6 : 12)) { end(); if (i && S.faces.some(f => Object.values(f).some(v => typeof v === 'number' && v))) draw(); return; } } setTimeout(go, off ? 250 : 4); }; setTimeout(go, 300); }
 /* mở ảnh mới từ nút, kéo thả hoặc dán: hỏi trước khi bỏ các chỉnh sửa đang có */
 function openNew(f) { if (!f || modal() || parked) return; if (src && (unsaved() || working || live) && !confirm('Mở ảnh mới? Các chỉnh sửa trên ảnh này sẽ mất.')) return; return open(f); }
 
@@ -1527,7 +1549,7 @@ function sizeChips(done) { const w = el('div', 'chips'); for (const [v, n] of SI
 function saveMenu() { const m = $('#sizes'); m.textContent = ''; m.append(sizeChips(() => { saveMenu(); if (tab === 'sharpen') panel(); const b = $('#sizes [aria-pressed=true]'); b && b.focus({ preventScroll:true }); }), el('p', 'note', sizeText())); }
 /* vẽ bản đầy đủ ra một canvas WebGL riêng; canvas phải có cỡ cuối trước khi tạo WebGL, đổi cỡ sau sẽ bị trình duyệt cắt bớt */
 const bad = E => E.err || E.gl.isContextLost() || E.gl.drawingBufferWidth !== E.canvas.width || E.gl.drawingBufferHeight !== E.canvas.height;
-function shoot(k) {
+function shoot(k, now) { // now: làm cả loạt thì dựng luôn nền sau cổ
   const im = k !== 1 ? toCanvas(full, Math.max(full.width, full.height)*k, k) : full, w = im.width, h = im.height, c = Shape.mk(w, Shape.stretch(S.g, S.zones, h).yo[5]), tmp = im !== full ? [im] : []; let E;
   try {
     E = new Engine(c); E.strict = true; E.lean = PHONE; E.srcMax = Math.max(full.width, full.height); E.setSource(im, w, h, blurOf(w, h)); if (im !== full) im.width = 0; // nạp lên card rồi thì trả bộ nhớ ngay
@@ -1535,13 +1557,14 @@ function shoot(k) {
     // chưa trang điểm thì khỏi tạo hai canvas cỡ lớn; điện thoại vẽ trang điểm ở cỡ vừa đủ
     if (S.faces.some(f => MAKEUP.some(k => f[k]))) { const q = PHONE ? Math.min(1, 2600/Math.max(w, h)) : 1, u = Shape.buildMakeup(det.faces, look(S.faces), Math.round(w*q), Math.round(h*q), neckFrom()); tmp.push(...u); E.setMakeup(...u); } else E.setMakeup(empty, empty);
     const ct = Shape.buildContour(det.faces, look(S.faces), w, h); if (ct) { tmp.push(ct); E.setContour(ct); }
-    if (field) E.setField(field); applyTo(E, S, w, h); if (bad(E)) throw new Error('webgl'); return { c, E };
+    if (field) E.setField(field); if (now && wallDue()) wallOf(); applyTo(E, S, w, h); if (bad(E)) throw new Error('webgl'); return { c, E };
   } catch (e) { E ? E.dispose() : c.width = 0; throw e; } finally { for (const x of tmp) x.width = 0; }
 }
 let made = null, kept = null; // cỡ thật của tệp vừa tạo; bước đã lưu ra máy
 async function render(type, q) {
   // cỡ lưu nhỏ hơn bản xem trước: vẽ ở cỡ xem trước rồi thu lại, để đốm đèn, hạt phim và độ nét giống hệt lúc xem
   const L = layersNow(), { k, w:W, h:H } = outSize(), up = clamp(PREVIEW/(Math.max(full.width, full.height)*k), 1, Math.max(1, 1/k)), id = shown; let err;
+  if (wallDue()) for (const t = performance.now(); !wallOf(30) && performance.now()-t < 2500;) { await new Promise(r => setTimeout(r)); if (id !== shown) throw new Error('changed'); } // bấm lưu sớm thì dựng nốt nền sau cổ từng đoạn ngắn; máy chậm quá thì lưu đúng như đang thấy trên màn hình
   for (const f of [1, 1, .8, .6]) { let r, c; // card trục trặc thoáng qua thì thử lại đúng cỡ, hết bộ nhớ đồ hoạ thì thử cỡ nhỏ hơn
     try { r = shoot(k*f*up); c = r.c; if (up > 1 || L.length) { c = up > 1 ? Shape.mk(W*f, H*f) : Shape.mk(c.width, c.height); const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(r.c, 0, 0, c.width, c.height);
         if (L.length) { if (bad(r.E)) throw new Error('webgl'); r.E.dispose(); r.E = null; Layers.draw(x, c.width, c.height, L); } } // trả bộ nhớ đồ hoạ trước khi vẽ lớp

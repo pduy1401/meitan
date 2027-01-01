@@ -324,13 +324,31 @@ void main(){
 
 const FS_FINAL = HEAD + `
 uniform sampler2D uSrc, uOps, uField, uEdge, uDist; uniform sampler3D uLut; uniform float uLock, uLockS, uHasEdge;
-uniform sampler2D uBack; uniform int uSplit;
+uniform sampler2D uBack, uWall; uniform int uSplit; uniform vec4 uWallBox; uniform float uHasWall;
 // nền mới nằm ở lớp riêng: 1 ghép trước khi chỉnh màu, 2 ghép sau cùng (nền ảnh thẻ giữ đúng màu đã chọn)
 vec2 gB;
 vec3 tap(vec2 q){ vec4 f=texture(uSrc,q); if(uSplit<1) return f.rgb; vec3 b=texture(uBack,q+gB).rgb; return uSplit<2?f.rgb+b*(1.-f.a):mix(b,min(f.rgb/max(f.a,.02),1.),smoothstep(.02,.2,f.a)); }
 uniform sampler2D uCurve; uniform float uHasCurve, uHasHsl; uniform vec3 uHsl[8];
 uniform vec2 uIn, uOut; uniform int uBody, uFace; uniform float uYs[6], uYo[6]; uniform float uHasField;
 uniform float bright,contrast,high,shadow,satur,vib,temp,tint,fade,sharp,vignette,grain,uLutAmt,clarity,hue,deblur,denoise,uBase;
+// không lấy điểm ngoài khung ảnh, tránh kéo sọc ở mép
+vec2 inside(vec2 a,vec2 p){ vec2 d=p-a, e=max(mix(a,uIn-a,step(0.,d)),0.)*.7+1e-4, r=min(abs(d)/e,1e4); r*=r; r*=r; return a+d/sqrt(sqrt(1.+r)); }
+// màu nền ở q: ngoài người là chính ảnh, sau viền người thì chép từ chỗ nền đã tìm sẵn. o: tin được tới đâu, dải sát viền, chỗ phải chép; at: chỗ lấy màu chính
+vec3 behind(vec2 q,out vec3 o,out vec2 at){
+  ivec2 n=textureSize(uWall,0); vec2 g=(q/uIn-uWallBox.xy)/uWallBox.zw*vec2(n)-.5, b=floor(g), f=g-b; vec3 c=vec3(0); float s=0., m=-1.; o=vec3(0); at=q/uIn;
+  if(b.x<0.||b.y<0.||b.x>float(n.x-2)||b.y>float(n.y-2)) return c;
+  for(int i=0;i<4;i++){ ivec2 e=ivec2(i&1,i>>1); vec4 t=texelFetch(uWall,ivec2(b)+e,0); float k=(e.x>0?f.x:1.-f.x)*(e.y>0?f.y:1.-f.y), v=floor(t.z*.5)/15.; if(v<=0.) continue;
+    vec2 a=q/uIn+t.xy; o+=k*vec3(v,t.z-2.*floor(t.z*.5),t.x!=0.||t.y!=0.?1.:0.); c+=k*tap(a)*(1.+t.w); s+=k; if(k>m){ m=k; at=a; } }
+  return c/max(s,1e-4); }
+float off3(vec3 a,vec3 b){ vec3 e=abs(a-b); return max(e.r,max(e.g,e.b)); }
+// ghép người đã nắn lên nền đứng yên; trả phần chênh so với màu ở s. Sát viền, điểm nào y như nền ở đó hay nền ngay phía ngoài thì là nền dính theo người: bỏ đi
+vec3 wall(vec2 q,vec2 p,float on,inout vec2 s){
+  vec3 o,z; vec2 a,b; vec3 B=behind(q,o,a); on*=o.x; if(on<=0.) return vec3(0);
+  float d=.0055*uLockS, x=texture(uDist,p/uIn).x, r=1.; vec3 I=tap(p/uIn);
+  vec3 Z=behind(p,z,b); r=max(1.-smoothstep(d*.55,d,x),z.z); if(z.x*z.y*r>0.){ float e=off3(I,Z), big=max(uIn.x,uIn.y); vec2 h=vec2(.005*big,0), n=vec2(texture(uDist,(p+h.xy)/uIn).x-texture(uDist,(p-h.xy)/uIn).x,texture(uDist,(p+h.yx)/uIn).x-texture(uDist,(p-h.yx)/uIn).x);
+    if(length(n)>.003){ n=normalize(n); for(int i=-1;i<2;i++){ vec3 y, Y=behind(p+(n*(d*1.3-min(x,d))+vec2(-n.y,n.x)*float(i)*.0035)*big,y,b); if(y.x>0.) e=min(e,off3(I,Y)); } }
+    r*=mix(1.,smoothstep(.035,.11,e),min(1.,z.x)*z.y); }
+  vec3 c=mix(tap(s),mix(B,I,r),on); if(on>.5) s=r>.5?p/uIn:a; return c-tap(s); }
 vec2 warp(vec2 p,int from,int to){
   vec2 q=p;
   for(int i=from;i<to;i++){
@@ -367,14 +385,15 @@ void main(){
   p=warp(p,0,uBody); if(uHasEdge>.5) p+=texture(uEdge,p/uIn).xy*uIn; p=warp(p,uBody,uFace);
   // khoá nền: ngoài viền người, độ dời tắt hẳn trong một dải hẹp nên cảnh phía sau đứng yên
   // phía người nở ra thì dải hẹp hơn vẫn không gập; phần cộng thêm co theo cỡ khuôn mặt
+  vec2 pw=p; float on=0.; // pw: chỗ lấy màu nếu nền không bị khoá
   if(uLock>0.){ vec2 m=p-pb; float L=length(m)/max(uIn.x,uIn.y); if(L>1e-6){ vec2 D=texture(uDist,p/uIn).xy; float sp=D.x, gr=clamp((texture(uDist,pb/uIn).x-sp)/L,0.,1.), x=sp-.005*uLockS;
     float k=smoothstep(0.,L*mix(2.6,1.3,gr)+.004*uLockS,x), t=clamp(x/(L*2.+.004*uLockS),0.,1.);
     // viền người thu vào và mặt nạ rõ nét: tắt nhanh ngay từ viền, đường thẳng phía sau ít bị kéo theo hơn hẳn
     t=t<.5?t*4./3.:1.-(1.-t)*(1.-t)*4./3.;
-    p=pb+m*(1.-uLock*mix(k,max(k,t),D.y*(1.-gr))); } }
+    p=pb+m*(1.-uLock*mix(k,max(k,t),D.y*(1.-gr))); if(uHasWall>.5) on=smoothstep(.3,1.5,L*uBase); } }
   // không lấy điểm ngoài khung ảnh, tránh kéo sọc ở mép
-  vec2 dv=p-pb, e=max(mix(pb,uIn-pb,step(0.,dv)),0.)*.7+1e-4, r4=min(abs(dv)/e,1e4); r4*=r4; r4*=r4; p=pb+dv/sqrt(sqrt(1.+r4));
-  vec2 s=p/uIn, px=1./uIn; gB=pn-s;
+  p=inside(pb,p); vec2 s=p/uIn, px=1./uIn; gB=pn-s;
+  vec3 dc=vec3(0); if(on>0.) dc=wall(pb,inside(pb,pw),on,s);
   vec3 c=tap(s);
   // bước lấy mẫu tính theo điểm ảnh gốc, nên ảnh phóng lớn khi lưu vẫn nét như bản xem trước
   float rc=max(uIn.x,uIn.y)/uBase, r=max(1.,rc);
@@ -392,7 +411,7 @@ void main(){
     if(clarity!=0.){ vec3 g=vec3(0); for(int i=0;i<12;i++){ float a=float(i)*2.4, q=rc*3.2*sqrt(float(i)+1.); g+=tap(s+vec2(cos(a),sin(a))*q*px); }
       c += (lum(c)-lum(g/12.))*clarity*.9; }
   }
-  c=clamp(c,0.,1.);
+  c=clamp(c+dc,0.,1.);
   c = pow(c, vec3(exp2(-bright*.9)));
   float l=lum(c);
   float dk=max(1.-l,0.); c += c*shadow*.9*dk*dk*dk + shadow*.06*dk*dk*dk*dk;
@@ -543,9 +562,9 @@ class Engine {
   }
   /* bản lưu (strict) chỉ vẽ một lần: xong bước nào trả bộ nhớ của bước đó, để lúc nén ảnh chỉ còn khung ảnh cuối */
   _drop(...L) { const gl = this.gl; for (const n of L) { const f = this['f_'+n], t = this.tex[n]; if (f) { gl.deleteTexture(f.t); gl.deleteFramebuffer(f.f); this['f_'+n] = null; } if (t) { gl.deleteTexture(t); delete this.tex[n]; } } }
-  _float(name, f) {
+  _float(name, f, four) {
     const gl = this.gl; gl.activeTexture(gl.TEXTURE0); const t = this.tex[name] || (this.tex[name] = gl.createTexture()); gl.bindTexture(gl.TEXTURE_2D, t);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG16F, f.w, f.h, 0, gl.RG, gl.FLOAT, f.data); this._params(gl.TEXTURE_2D, gl.LINEAR, gl.LINEAR);
+    gl.texImage2D(gl.TEXTURE_2D, 0, four ? gl.RGBA16F : gl.RG16F, f.w, f.h, 0, four ? gl.RGBA : gl.RG, gl.FLOAT, f.data); this._params(gl.TEXTURE_2D, gl.LINEAR, gl.LINEAR);
   }
   setMasks(m1, m2, seg, info) { this._float('dist', info.people ? seg.dist || (seg.dist = Shape.distField(seg.canvas, seg.img, seg.hair)) : { w:1, h:1, data:new Float32Array(2) }); this._image('m1', m1); this._image('m2', m2); this._image('seg', seg.canvas); this.info = info; this.segPx = [1 / seg.canvas.width, 1 / seg.canvas.height]; this.dirty = true; }
   setMakeup(tint, makeup, neck = Shape.mk(1, 1), fill = neck) { this._image('neck', neck); this._image('fill', fill); this._image('tint', tint, { premult: true }); this._image('makeup', makeup, { premult: true }); this.dirty = true; }
@@ -618,13 +637,15 @@ class Engine {
     this._params(gl.TEXTURE_2D, gl.NEAREST, gl.NEAREST);
     if (!T.field) { this.setField({ w: 1, h: 1, data: new Float32Array(2) }); this.hasField = false; }
     if (warp.edge) { if (warp.edge !== this.lastEdge) { this._float('edge', warp.edge); this.lastEdge = warp.edge; } } else if (!T.edge) this._float('edge', { w:1, h:1, data:new Float32Array(2) });
+    const wall = warp.lock && this.info.people && !split && ops.length+!!warp.edge ? warp.wall : null; if (wall && (wall !== this.lastWall || !T.wall)) { this._float('wall', wall, true); this.lastWall = wall; }
     if (!T.lut) { this.setLut(new Uint8Array(LUT_N ** 3 * 4)); this.hasLut = false; }
     this.setCurve(color.curve);
     const ow = this.w, oh = Math.max(1, Math.round(warp.yo[5]));
     if (this.canvas.width !== ow || this.canvas.height !== oh) { this.canvas.width = ow; this.canvas.height = oh; }
     this._pass('final', null, ow, oh,
-      [['uSrc', out.t], ['uOps', T.ops], ['uField', T.field], ['uEdge', T.edge], ['uDist', T.dist], ['uLut', T.lut, true], ['uCurve', T.curve], ['uBack', back ? back.t : T.curve]],
+      [['uSrc', out.t], ['uOps', T.ops], ['uField', T.field], ['uEdge', T.edge], ['uDist', T.dist], ['uLut', T.lut, true], ['uCurve', T.curve], ['uBack', back ? back.t : T.curve], ['uWall', wall ? T.wall : T.curve]],
       (u) => {
+        gl.uniform1f(u.uHasWall, wall ? 1 : 0); if (wall) gl.uniform4f(u.uWallBox, ...wall.box);
         gl.uniform2f(u.uIn, this.w, this.h); gl.uniform2f(u.uOut, ow, warp.yo[5]);
         gl.uniform1i(u.uBody, nb); gl.uniform1i(u.uFace, ops.length);
         gl.uniform1fv(u.uYs, warp.ys); gl.uniform1fv(u.uYo, warp.yo);

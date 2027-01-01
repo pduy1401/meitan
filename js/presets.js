@@ -559,6 +559,8 @@ function measure(im, mask, people) {
   W.dull = ramp(chroma, .14, .07)*ramp(q(.9)-q(.1), .75, .5)*ramp(m, .3, .42)*(1-W.sky)*(1-W.night)*(1-W.lamp);
   W.back *= 1-.7*W.lamp;
   const odd = Math.max(W.night, W.lamp, W.sunset); if (W.person) { W.person = 1-odd*.7; W.sky *= .75; W.green *= .75; }
+  // người đứng giữa đèn đêm: da đã nhuốm màu đèn, chọn theo cảnh đêm là chính
+  M.neon = M.sure ? ramp(W.night, .35, .5) : 0; W.person *= 1-.6*M.neon;
   W.any = .5-.35*Math.max(odd, W.sky, W.green, W.food, W.dull, W.person); return M;
 }
 
@@ -574,15 +576,18 @@ function judge(p, M, weight) {
   s -= Math.max(0, ch-1.4)*.35+Math.max(0, .82-ch)*.5; const cast = a.w*(1-.4*M.w.lamp); s -= Math.abs(b.w-cast)*.7+Math.max(0, Math.abs(b.g-a.g)-.02)*1.2;
   // da: so với chính nó và với khoảng màu da thường gặp
   for (const c of M.tones) { const [L0, C0, H0] = lab(c), [L1, C1, H1] = lab(apply(p, ...c)), turn = Math.abs(H1-Math.min(68, Math.max(46, H0))), worse = off(H1)-off(H0), k = C1/(C0+1), up = L1-L0;
-    if (M.sure && (worse > 2 || Math.abs(H1-H0) > (W.back > .5 ? 14 : 11) && off(H0) < 4 || k < .64 || k > 1.4-.15*W.lamp && C1 > 27 || up < (W.back > .5 ? -1 : -5.5) || up > (L0 < 45 && W.back > .5 ? 20 : 11) || L1 > Math.max(95, L0+1.5))) return null;
-    s -= (M.sure ? 1 : .5)*(Math.max(0, worse)*.02+turn*.006+Math.max(0, .85-k)*.7+Math.max(0, k-1.2)*.4+Math.max(0, -up-2)*.03+Math.max(0, up-7)*.03*(1-W.back))/2-W.back*Math.min(12, Math.max(-4, up))*.007; }
+    // da tối hay đã nhuốm màu đèn thì góc màu xoay nhiều mà mắt gần như không thấy: xét bằng quãng màu dời thật
+    const e = M.neon, go = 2*Math.sqrt(C0*C1)*Math.abs(Math.sin((H1-H0)/114.6)), calm = e > 0 && go < 5*e;
+    if (e > .3 && off(H0) > 12 && C1 > C0+7 && worse > -6) return null; // da đang ánh xanh, tím: bộ lọc nào làm màu đó đậm thêm thì bỏ
+    if (M.sure && (!calm && (worse > 2 || Math.abs(H1-H0) > (W.back > .5 ? 14 : 11) && off(H0) < 4) || k < .64-.1*e || k > 1.4-.15*W.lamp && C1 > 27+7*e || up < (W.back > .5 ? -1 : -5.5) || up > (L0 < 45 && W.back > .5 ? 20 : 11+2*e) || L1 > Math.max(95, L0+1.5))) return null;
+    s -= (M.sure ? 1 : .5)*((Math.max(0, worse)*.02+turn*.006)*(1-.75*e)+go*.006*e+Math.max(0, .85-k)*.7+Math.max(0, k-1.2)*.4+Math.max(0, -up-2)*.03+Math.max(0, up-7)*.03*(1-W.back))/2-W.back*Math.min(12, Math.max(-4, up))*.007; }
   return { id:p.id, kind:KIND[p.group] || 'O', s, out };
 }
 const far = (A, B) => { let s = 0; for (let i = 0; i < A.length; i += 3) for (let j = 0; j < 3; j++) s += (A[i][j]-B[i][j])**2; return Math.sqrt(s/A.length); };
 
 window.Presets.suggest = (im, mask, people) => {
   const M = measure(im, mask, people), W = M.w, w = {};
-  const noon = Math.max(W.night, W.lamp, W.sunset) < .5; // ảnh đêm, đèn vàng, chiều tà thì thôi gợi ý bộ lọc nắng ban ngày
+  const noon = Math.max(W.night, W.lamp, W.sunset, M.neon) < .5; // ảnh đêm, đèn vàng, chiều tà thì thôi gợi ý bộ lọc nắng ban ngày
   for (const k in FOR) if (W[k] > .2) FOR[k].split(' ').forEach((id, i, L) => { if (!noon && /^(any|person|back)$/.test(k) && /^(d_|clear)/.test(id)) return; w[id] = Math.max(w[id] || 0, W[k]*(1-.35*i/L.length))+(w[id] ? .12*W[k] : 0); });
   const L = list.filter(p => w[p.id]).map(p => judge(p, M, w[p.id])).filter(Boolean).sort((a, b) => b.s-a.s), got = [];
   // xen kẽ các nhóm để mười cái không na ná nhau
