@@ -141,6 +141,8 @@ body:has(#view[hidden]) :is(.tools,#open,.mid,.save){display:none}
 .duo{display:flex;gap:8px}
 #cmp{width:44px;padding:0;display:grid;place-items:center;background:#000a}#cmp[aria-pressed=true]{background:#fff;color:#000}
 /* nút Tìm và bảng tìm công cụ (js/find.js) */
+#vtag{align-self:center;margin:0 auto 0 4px;padding:0 8px;min-height:44px;font-size:12px;font-weight:400;color:#fffc;text-shadow:0 1px 3px #000,0 0 2px #000;white-space:nowrap}#vtag[hidden]{display:none}#vtag.old{color:#ff8ba6}h1[data-v]::after{content:attr(data-v);margin-left:8px;font-size:12px;font-weight:400;color:var(--soft)}
+@media (max-width:359px){#vtag{padding:0 2px;font-size:11px}}
 #find{display:flex;align-items:center;gap:6px;padding:0 14px 0 11px;background:#000a;font-size:13px}#find svg{width:22px;height:22px}
 .fd{position:fixed;inset:0;z-index:50;background:#000b}
 .fd-card{position:absolute;left:0;right:0;top:var(--y,0);height:var(--h,100%);display:flex;flex-direction:column;margin:0 auto;padding:max(8px,env(safe-area-inset-top)) env(safe-area-inset-right) 0 env(safe-area-inset-left);background:var(--card)}

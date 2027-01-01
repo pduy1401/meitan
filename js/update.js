@@ -10,7 +10,9 @@ const num = t => (/meitan-app-v([\w.]+)/.exec(t || '') || [])[1] || '';
 const ask = w => new Promise(ok => { const c = new MessageChannel(), t = setTimeout(ok, 1500, ''); c.port1.onmessage = e => { clearTimeout(t); ok(num(String(e.data))); }; try { w.postMessage('ver', [c.port2]); } catch { ok(''); } });
 const cap = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(no, ms, new Error('slow')))]);
 
-const label = () => { for (const b of document.querySelectorAll('.ver')) { b.hidden = false; b.textContent = fresh ? 'Có bản mới · Cập nhật' : (mine ? `Bản ${mine} · ` : '')+'Kiểm tra bản mới'; } };
+const label = () => { for (const b of document.querySelectorAll('.ver')) { b.hidden = false; b.textContent = fresh ? 'Có bản mới · Cập nhật' : (mine ? `Bản ${mine} · ` : '')+'Kiểm tra bản mới'; } const t = $('#vtag'); if (t) { t.hidden = !mine; t.textContent = `Bản ${mine}`; t.classList.toggle('old', !!fresh); } if (mine) $('h1').dataset.v = `Bản ${mine}`; };
+/* chạm vào số bản: nói đang dùng bản nào, kèm mã ngắn để chụp gửi khi có lỗi (cách tách người, luồng phụ chạy P hay tắt T, bản iOS) */
+const about = () => { const i = App.det && App.det.info || {}, v = (/OS (\d+)_(\d+)/.exec(navigator.userAgent) || []).slice(1).join('.'); return `Bạn đang dùng Bản ${mine}${fresh ? ', đã có bản mới hơn' : ''}. Mã máy: ${[i.why || (i.people ? '0' : 'K')+(Detect.cpu ? 'L' : 'M'), Shape.wallHere ? 'T' : 'P', v].filter(Boolean).join('-')}`; };
 /* đang vẽ hay đang kéo thì đợi, vì nút hiện ra làm khung ảnh đổi cỡ */
 function show() { clearTimeout(showT); const b = $('#upd'); if (!fresh || fresh === later || going) { b.hidden = true; return; } if (b.hidden && App.hands) { showT = setTimeout(show, 600); return; } b.hidden = false; }
 
@@ -54,7 +56,7 @@ if (S && window.App && $('#upd')) start = () => {
     if (ok) { App.letGo(); location.reload(); return; }
     going = false; App.unpark(); if (fresh && fresh.state === 'redundant') fresh = null; if (reg && reg.waiting) found(reg.waiting); label(); show(); App.say('Chưa đổi được sang bản mới, có thể máy đang tải nốt phần nhận diện. Lát nữa bạn bấm lại nhé.');
   }
-  label(); $('#updGo').onclick = go; $('#updNo').onclick = () => { later = fresh; show(); };
+  label(); if ($('#vtag')) $('#vtag').onclick = () => fresh ? go() : App.say(about()); $('#updGo').onclick = go; $('#updNo').onclick = () => { later = fresh; show(); };
   for (const b of document.querySelectorAll('.ver')) b.onclick = () => fresh ? go() : manual();
 };
 window.Update = { start:() => start() };

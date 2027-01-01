@@ -408,17 +408,20 @@ function held(o, lane, first) {
 function away(o, lane, make, got, first) {
   if (held(o, lane, first)) return true; if (wallHere) return false; const c = crew[lane] || (crew[lane] = { q:[], on:null, w:null, due:0 }), msg = make(), j = o.far = { live:true, msg, got:v => { o.far = null; got(v); } }; if (first) c.q.unshift(j); else c.q.push(j); crewNext(c); return !!o.far && o.far.live;
 }
+/* iPhone thiếu bộ nhớ có thể mở luồng phụ mà nó đứng im, không báo lỗi. Luồng nào cũng phải chào ngay khi mở; không chào hay làm quá lâu thì bỏ, tính tại chỗ và vẽ lại, để thanh kéo không đứng im theo */
+const HELLO = 2000, LONG = 7000, late2 = (ms, bad) => setTimeout(() => setTimeout(() => { if (bad() && window.Shape.wallDone) window.Shape.wallDone(); }, 300), ms); // thêm một nhịp: máy vừa bận nhận diện thì lời chào còn đang xếp hàng
 function crewNext(c) {
   if (c.on) return; const j = c.on = c.q.shift() || null; if (!j) { if (c.w) c.w.terminate(); c.w = null; return; }
   try {
     if (!c.w) { const url = URL.createObjectURL(new Blob([crewCode()], { type:'text/javascript' })), w = c.w = new Worker(url); setTimeout(() => URL.revokeObjectURL(url), 5000);
-      w.onmessage = e => { const j = c.on; if (c.w !== w || !j) return; c.on = null; j.live = false; j.got(e.data); doneN++; crewNext(c); if (window.Shape.wallDone) window.Shape.wallDone(); }; w.onerror = e => { e.preventDefault(); if (c.w === w) { crewBad(); if (window.Shape.wallDone) window.Shape.wallDone(); } }; }
-    c.due = performance.now()+2e4; c.w.postMessage(j.msg, j.msg.I ? [j.msg.I, j.msg.sg, j.msg.hr].filter(Boolean).map(a => a.buffer) : []); j.msg = null;
+      c.hi = false; late2(HELLO, () => c.w === w && !c.hi && (crewBad(), true));
+      w.onmessage = e => { if (c.w === w && e.data === 'hi') { c.hi = true; return; } const j = c.on; if (c.w !== w || !j) return; c.on = null; j.live = false; j.got(e.data); doneN++; crewNext(c); if (window.Shape.wallDone) window.Shape.wallDone(); }; w.onerror = e => { e.preventDefault(); if (c.w === w) { crewBad(); if (window.Shape.wallDone) window.Shape.wallDone(); } }; }
+    c.due = performance.now()+LONG; late2(LONG+50, () => c.on === j && (crewBad(), true)); c.w.postMessage(j.msg, j.msg.I ? [j.msg.I, j.msg.sg, j.msg.hr].filter(Boolean).map(a => a.buffer) : []); j.msg = null;
   } catch (e) { crewBad(); }
 }
 function crewStop() { for (const k in crew) { const c = crew[k]; for (const j of [c.on, ...c.q]) if (j) j.live = false; if (c.w) c.w.terminate(); c.w = c.on = null; c.q = []; } }
 function crewBad() { wallHere = true; crewStop(); }
-let crewText = ''; const crewCode = () => crewText || (crewText = `'use strict';const ${Object.entries({ sub, add, mid, len, dist, unit, ease, at, most, tuck, reach, facing }).map(([k, f]) => k+'='+f).join(',')};const ${Object.entries({ OVAL, LIP_OUT, EYES, HALF, EDGE, EK, NE, CELL, NOSE, JOWL, TILT, TB, JAW, FILL }).map(([k, v]) => k+'='+JSON.stringify(v)).join(',')};let skinLast={};
+let crewText = ''; const crewCode = () => crewText || (crewText = `'use strict';postMessage('hi');const ${Object.entries({ sub, add, mid, len, dist, unit, ease, at, most, tuck, reach, facing }).map(([k, f]) => k+'='+f).join(',')};const ${Object.entries({ OVAL, LIP_OUT, EYES, HALF, EDGE, EK, NE, CELL, NOSE, JOWL, TILT, TB, JAW, FILL }).map(([k, v]) => k+'='+JSON.stringify(v)).join(',')};let skinLast={};
 const TUCK = ${JSON.stringify(TUCK)};
 ${[frame, hull, polyDist, freeSkin, balanceFrame, turnOf, slant, chinSteps, edgeSteps, blur3, sideLight, neckCore].join('\n')}
 const S={},same=(k,m)=>m&&(S[k]&&S[k].id===m.id?S[k]:S[k]=m),all=g=>{let r;do r=g.next();while(!r.done);return r.value};
@@ -559,9 +562,9 @@ const wallCache = new WeakMap(); let wallRun = null, wallHere = !window.Worker; 
 /* giao số liệu cho luồng phụ (mã lấy ngay từ các hàm dưới đây nên không cần tải thêm tệp, mất mạng vẫn chạy); chỉ giữ một luồng, việc mới tới thì bỏ việc cũ */
 function wallSend(o, inp) {
   wallStop(); let url = '', w = null; const end = () => { if (wallRun === w) wallRun = null; if (w) w.terminate(); w = null; }, bad = () => { wallHere = true; end(); };
-  try { url = URL.createObjectURL(new Blob([`const unit=${unit},ease=${ease};${[spread, wallBeat, wallSolve, wallCore].join('\n')}
-onmessage=e=>{const g=wallCore(e.data);let r;do r=g.next();while(!r.done);postMessage(r.value,r.value?[r.value.data.buffer]:[])}`], { type:'text/javascript' })); w = wallRun = new Worker(url); w.due = performance.now()+2e4;
-    w.onmessage = e => { if (o.far === w) { o.far = o.was = null; o.out = e.data || { none:true }; } end(); if (window.Shape.wallDone) window.Shape.wallDone(); }; w.onerror = e => { e.preventDefault(); bad(); };
+  try { url = URL.createObjectURL(new Blob([`postMessage('hi');const unit=${unit},ease=${ease};${[spread, wallBeat, wallSolve, wallCore].join('\n')}
+onmessage=e=>{const g=wallCore(e.data);let r;do r=g.next();while(!r.done);postMessage(r.value,r.value?[r.value.data.buffer]:[])}`], { type:'text/javascript' })); const k = w = wallRun = new Worker(url); let hi = false; const gone = () => o.far === k && wallRun === k && (o.far = null, bad(), true); w.due = performance.now()+2e4; late2(HELLO, () => !hi && gone()); late2(2e4+50, gone);
+    w.onmessage = e => { if (e.data === 'hi') { hi = true; return; } if (o.far === w) { o.far = o.was = null; o.out = e.data || { none:true }; } end(); if (window.Shape.wallDone) window.Shape.wallDone(); }; w.onerror = e => { e.preventDefault(); bad(); };
     w.postMessage(inp, [inp.px, inp.need, inp.sp, inp.sure, inp.co].map(a => a.buffer)); o.far = w; return true; }
   catch (e) { bad(); return false; } finally { if (url) setTimeout(() => URL.revokeObjectURL(url), 5000); }
 }
