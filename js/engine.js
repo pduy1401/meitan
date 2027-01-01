@@ -341,12 +341,23 @@ vec3 behind(vec2 q,out vec3 o,out vec2 at){
     vec2 a=q/uIn+t.xy; o+=k*vec3(v,t.z-2.*floor(t.z*.5),t.x!=0.||t.y!=0.?1.:0.); c+=k*tap(a)*(1.+t.w); s+=k; if(k>m){ m=k; at=a; } }
   return c/max(s,1e-4); }
 float off3(vec3 a,vec3 b){ vec3 e=abs(a-b); return max(e.r,max(e.g,e.b)); }
+// điểm viền I lẫn cả da S lẫn nền cũ (C tối, D sáng): tách phần nền cũ ra rồi thay bằng nền B ở chỗ mới. Không giải thích được bằng ba màu ấy (bóng viền hàm, tóc) thì để nguyên
+vec3 swap(vec3 I,vec3 S,vec3 C,vec3 D,vec3 B){
+  vec3 g=I-S, a=C-S, b=D-S; float l=.0015, p=dot(a,a)+l, q=dot(b,b)+l, m=dot(a,b), x=dot(a,g), y=dot(b,g), w=p*q-m*m; vec2 u=vec2(x*q-y*m,y*p-x*m)/w;
+  if(u.x<0.) u=vec2(0,y/q); if(u.y<0.) u=vec2(x/p,0); u=max(u,0.); u/=max(1.,u.x+u.y);
+  vec3 e=g-u.x*a-u.y*b; float k=u.x+u.y; return mix(I,S+e*(1.-k)+k*(B-S),1.-smoothstep(.3,.55,length(e)/max(length(g),.06))); }
 // ghép người đã nắn lên nền đứng yên; trả phần chênh so với màu ở s. Sát viền, điểm nào y như nền ở đó hay nền ngay phía ngoài thì là nền dính theo người: bỏ đi
 vec3 wall(vec2 q,vec2 p,float on,inout vec2 s){
   vec3 o,z; vec2 a,b; vec3 B=behind(q,o,a); on*=o.x; if(on<=0.) return vec3(0);
   float d=.0055*uLockS, x=texture(uDist,p/uIn).x, r=1.; vec3 I=tap(p/uIn);
   vec3 Z=behind(p,z,b); r=max(1.-smoothstep(d*.55,d,x),z.z); if(z.x*z.y*r>0.){ float e=off3(I,Z), big=max(uIn.x,uIn.y); vec2 h=vec2(.005*big,0), n=vec2(texture(uDist,(p+h.xy)/uIn).x-texture(uDist,(p-h.xy)/uIn).x,texture(uDist,(p+h.yx)/uIn).x-texture(uDist,(p-h.yx)/uIn).x);
-    if(length(n)>.003){ n=normalize(n); for(int i=-1;i<2;i++){ vec3 y, Y=behind(p+(n*(d*1.3-min(x,d))+vec2(-n.y,n.x)*float(i)*.0035)*big,y,b); if(y.x>0.) e=min(e,off3(I,Y)); } }
+    if(length(n)>.003){ n=normalize(n); for(int i=-1;i<2;i++){ vec3 y, Y=behind(p+(n*(d*1.3-min(x,d))+vec2(-n.y,n.x)*float(i)*.0035)*big,y,b); if(y.x>0.) e=min(e,off3(I,Y)); }
+      vec3 C=Z, D=Z; for(int i=0;i<4;i++){ vec3 y, Y=behind(p+vec2(i<2?i*2-1:0,i<2?0:i*2-5)*.0016*big,y,b); if(y.x>0.){ if(lum(Y)<lum(C)) C=Y; if(lum(Y)>lum(D)) D=Y; } } // vạch nền cũ nằm sát điểm này mới tính là lẫn vạch
+      // có vạch chạy ngang viền ở đây: so với điểm viền ngay bên cạnh, cùng độ sâu mà không vướng vạch (J), phần lệch theo màu vạch thì bỏ; hai bên đều vướng thì tách theo ba màu
+      if(off3(C,D)>.08){ vec3 q4[4]; float w4[4], m=0.; for(int i=0;i<4;i++){ vec3 y; q4[i]=behind(p+vec2(-n.y,n.x)*(i<2?.004:.007)*(i%2<1?1.:-1.)*big,y,b); w4[i]=y.x; m+=sign(off3(q4[i],C)-off3(q4[i],D)); }
+        vec3 M=m<0.?C:D, c=C+D-2.*M, J=vec3(0); float k=0.; for(int i=0;i<4;i++){ if(i==2&&k>0.) break; if(w4[i]>0.&&off3(q4[i],M)<.06){ J+=tap((p+vec2(-n.y,n.x)*(i<2?.004:.007)*(i%2<1?1.:-1.)*big)/uIn); k++; } }
+        if(k>0.){ I-=c*clamp(dot(I-J/k,c)/max(dot(c,c),1e-4),0.,1.); C=D=M; e=off3(I,M); } }
+      vec3 S=tap((p-n*.003*big)/uIn); if(min(off3(S,C),off3(S,D))<.12) S=tap((p-n*.007*big)/uIn); I=mix(I,swap(I,S,C,D,B),min(1.,z.x)*z.y); }
     r*=mix(1.,smoothstep(.035,.11,e),min(1.,z.x)*z.y); }
   vec3 c=mix(tap(s),mix(B,I,r),on); if(on>.5) s=r>.5?p/uIn:a; return c-tap(s); }
 vec2 warp(vec2 p,int from,int to){
@@ -390,7 +401,7 @@ void main(){
     float k=smoothstep(0.,L*mix(2.6,1.3,gr)+.004*uLockS,x), t=clamp(x/(L*2.+.004*uLockS),0.,1.);
     // viền người thu vào và mặt nạ rõ nét: tắt nhanh ngay từ viền, đường thẳng phía sau ít bị kéo theo hơn hẳn
     t=t<.5?t*4./3.:1.-(1.-t)*(1.-t)*4./3.;
-    p=pb+m*(1.-uLock*mix(k,max(k,t),D.y*(1.-gr))); if(uHasWall>.5) on=smoothstep(.3,1.5,L*uBase); } }
+    p=pb+m*(1.-uLock*mix(k,max(k,t),D.y*(1.-gr))); on=uHasWall*smoothstep(.3,1.5,L*uBase); } }
   // không lấy điểm ngoài khung ảnh, tránh kéo sọc ở mép
   p=inside(pb,p); vec2 s=p/uIn, px=1./uIn; gB=pn-s;
   vec3 dc=vec3(0); if(on>0.) dc=wall(pb,inside(pb,pw),on,s);
@@ -645,7 +656,7 @@ class Engine {
     this._pass('final', null, ow, oh,
       [['uSrc', out.t], ['uOps', T.ops], ['uField', T.field], ['uEdge', T.edge], ['uDist', T.dist], ['uLut', T.lut, true], ['uCurve', T.curve], ['uBack', back ? back.t : T.curve], ['uWall', wall ? T.wall : T.curve]],
       (u) => {
-        gl.uniform1f(u.uHasWall, wall ? 1 : 0); if (wall) gl.uniform4f(u.uWallBox, ...wall.box);
+        gl.uniform1f(u.uHasWall, wall ? warp.wallK ?? 1 : 0); if (wall) gl.uniform4f(u.uWallBox, ...wall.box);
         gl.uniform2f(u.uIn, this.w, this.h); gl.uniform2f(u.uOut, ow, warp.yo[5]);
         gl.uniform1i(u.uBody, nb); gl.uniform1i(u.uFace, ops.length);
         gl.uniform1fv(u.uYs, warp.ys); gl.uniform1fv(u.uYo, warp.yo);
