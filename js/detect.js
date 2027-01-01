@@ -9,20 +9,43 @@ const board = () => { if (off == null) { off = false; try { const g = new Offscr
 const close = o => o && o.then(D => { for (const k in D) { const c = D[k].board; try { D[k].close(); } catch {} try { c.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext(); } catch {} } }, () => {});
 function free() { clearTimeout(idle); if (!used || runs || !(navigator.maxTouchPoints > 1) || !navigator.onLine) return; const o = ready; ready = null; ok = false; close(o); const h = hand; hand = null; close(h); }
 const rest = () => { clearTimeout(idle); if (used && !runs) idle = setTimeout(free, 20000); };
+/* ba mô hình [địa chỉ, số byte]. App tự tải để đếm được phần đã về thật, rồi đưa cho thư viện dưới dạng tệp tạm trong máy (blob): thư viện vẫn đọc theo một lối như cũ, mỗi tệp chỉ tải một lần và đúng địa chỉ mà sw.js giữ.
+   Lõi wasm vẫn để thư viện tự tải để vừa tải vừa dịch, nên chỉ tính vào tổng khi đã về hết. Đổi mô hình thì sửa cả số byte */
+const PART = { face:['face_landmarker/face_landmarker/float16/1/face_landmarker.task', 3758596], pose:['pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task', 9398198], seg:['image_segmenter/selfie_multiclass_256x256/float32/1/selfie_multiclass_256x256.tflite', 16371837] }, CORE = 2.1e6, MODELS = Object.values(PART).reduce((n, p) => n+p[1], 0);
+const LIB = 'meitan-lib-v1'; // khớp với LIB trong sw.js
+let saved = []; // tệp trang tự cất vào kho của worker
+/* lần đầu mở app thì worker chưa đứng giữa: trang tự cất tệp vừa tải vào đúng kho của worker, để worker khỏi tải lại lần nữa */
+const store = (u, b) => saved.push(caches.open(LIB).then(c => c.put(u, new Response(b, { headers:{ 'content-type':'application/octet-stream' } }))).catch(e => console.warn(e)));
+let have = {}, job = null; // have: tệp đã về trọn mà lần tải bị ngắt, lần sau khỏi tải lại. job: lần tải đang chạy
+async function part(k, J) {
+  if (have[k]) { J.got[k] = PART[k][1]; return have[k]; }
+  for (let n = 0;; n++) {
+    J.got[k] = 0; const bare = location.protocol === 'https:' && 'serviceWorker' in navigator && !navigator.serviceWorker.controller; try {
+      const r = await fetch(M + PART[k][0], { signal:J.ctl.signal }); if (!r.ok) throw new Error('model '+r.status); let b; J.beat++;
+      if (r.body) { const rd = r.body.getReader(), L = []; for (;;) { const { done, value } = await rd.read(); if (done) break; L.push(value); J.got[k] += value.length; J.beat++; } b = new Blob(L); } else b = await r.blob();
+      J.got[k] = PART[k][1]; if (bare) store(M + PART[k][0], b); return have[k] = b;
+    } catch (e) { if (J.ctl.signal.aborted || n > 1) throw e; await new Promise(q => setTimeout(q, 1500*(n+1))); } // đổi từ Wi-Fi sang 4G: tự thử lại
+  }
+}
 function load() {
-  if (ready) return ready; const all = (async () => {
-    const V = await import(CDN + '/vision_bundle.mjs'), fs = await V.FilesetResolver.forVisionTasks(CDN + '/wasm');
-    const base = path => ({ baseOptions: { modelAssetPath: M + path, delegate: 'CPU' }, runningMode: 'IMAGE', canvas: board() }), make = async (T, o) => { const t = await T.createFromOptions(fs, o); t.board = o.canvas; return t; };
+  if (ready) return ready; const J = job = { got:{}, beat:0, ctl:new AbortController(), wasm:'' }, files = {}; for (const k in PART) (files[k] = part(k, J)).catch(() => {}); let t;
+  const all = (async () => {
+    const V = await import(CDN + '/vision_bundle.mjs'), fs = await V.FilesetResolver.forVisionTasks(CDN + '/wasm'); J.wasm = String(fs.wasmBinaryPath);
+    const make = async (T, k, o) => { const u = URL.createObjectURL(await files[k]), canvas = board(); try { const t = await T.createFromOptions(fs, { baseOptions: { modelAssetPath: u, delegate: 'CPU' }, runningMode: 'IMAGE', canvas, ...o }); t.board = canvas; delete have[k]; return t; } finally { URL.revokeObjectURL(u); J.beat++; } };
     const [face, pose, seg] = await Promise.all([
-      make(V.FaceLandmarker, { ...base('face_landmarker/face_landmarker/float16/1/face_landmarker.task'), numFaces: 8, minFaceDetectionConfidence: .4, minFacePresenceConfidence: .4 }),
-      make(V.PoseLandmarker, { ...base('pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task'), numPoses: 4 }),
-      make(V.ImageSegmenter, { ...base('image_segmenter/selfie_multiclass_256x256/float32/1/selfie_multiclass_256x256.tflite'), outputConfidenceMasks: true, outputCategoryMask: false }),
+      make(V.FaceLandmarker, 'face', { numFaces: 8, minFaceDetectionConfidence: .4, minFacePresenceConfidence: .4 }),
+      make(V.PoseLandmarker, 'pose', { numPoses: 4 }),
+      make(V.ImageSegmenter, 'seg', { outputConfidenceMasks: true, outputCategoryMask: false }),
     ]);
     return { face, pose, seg };
   })();
-  // tải quá 5 phút vẫn chưa xong thì coi như hỏng, để bấm Thử lại được
-  return ready = Promise.race([all, new Promise((_, no) => setTimeout(no, 300000, new Error('models-slow')))]).then(D => { ok = ever = true; rest(); return D; }, e => { ready = null; close(all); throw e; });
+  // 45 giây không về thêm byte nào, hay về đủ rồi mà 5 phút chưa mở xong, thì coi như hỏng để bấm Thử lại được. Đếm theo nhịp nên lúc app nằm nền không bị tính
+  const slow = new Promise((_, no) => { let was = -1, n = 0; t = setInterval(() => { if (J.beat !== was) { was = J.beat; n = 0; } else if (++n >= (sum(J) < MODELS ? 9 : 60)) no(new Error('models-slow')); }, 5000); });
+  return ready = Promise.race([all, slow]).then(D => { clearInterval(t); ok = ever = true; have = {}; rest(); return D; }, e => { clearInterval(t); J.ctl.abort(); if (sum(J) >= MODELS) have = {}; ready = null; close(all); throw e; }); // tệp đã đủ mà vẫn hỏng thì lần sau tải mới
 }
+const sum = J => { let n = 0; for (const k in PART) n += Math.min(J.got[k] || 0, PART[k][1]); return n; };
+/* đã tải được bao nhiêu trên bao nhiêu byte; all đủ rồi mà chưa xong là đang mở mô hình */
+function step() { const J = job, n = J ? sum(J) : 0; let core = false; try { core = !!J && !!J.wasm && performance.getEntriesByName(J.wasm).length > 0; } catch {} return { n:n+(core ? CORE : 0), all:MODELS+CORE, full:n >= MODELS && core }; }
 /* bàn tay: mô hình riêng (8 MB), chỉ tải khi mở thanh Cỡ bàn tay hoặc mở lại ảnh có chỉnh phần này */
 let hand = null;
 function loadHand() {
@@ -184,5 +207,5 @@ function analyse(src, faces, seg) {
   if (faces.length) { const m = i => faces.reduce((t, f) => t+avg(f, i), 0)/faces.length, big = Math.max(...faces.map(f => Shape.frame(f, W, H).fw))/W; flash = [m(0), m(1), Math.min(1.6, Math.max(.6, big*4.5))]; }
   return { seg: seg || blank, info: { flash, skinRef: sd || [.85, .68, .58], lipMean: lips.length ? lips[lips.length>>1] : .45, mean, rough: rn ? rough/rn : .03 } };
 }
-window.Detect = { loadHand, hands, get loaded() { return ok; }, get ever() { return ever; }, get pending() { return !!ready && !ok; }, load, free, run: safeRun, analyse, hairOf };
+window.Detect = { loadHand, hands, get loaded() { return ok; }, get ever() { return ever; }, get pending() { return !!ready && !ok; }, get step() { return step(); }, get saved() { return Promise.all(saved); }, load, free, run: safeRun, analyse, hairOf };
 })();

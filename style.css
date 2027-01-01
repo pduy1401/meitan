@@ -41,7 +41,7 @@ header svg{width:22px;height:22px;stroke-width:1.7}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
 .note{color:var(--soft);margin:0 0 8px;font-size:13px}
 #saveMenu .pill{min-width:44px}
-#saveMenu>button{background:none;text-align:left;min-height:46px;border-radius:12px}
+#saveMenu>button{background:none;text-align:left;white-space:normal;min-height:46px;border-radius:12px}
 
 /* có bản mới: máy tính nằm trong thanh trên; điện thoại đứng nằm thành hàng riêng dưới thanh trên nên không che ảnh hay nút nào */
 #upd{display:flex;align-items:center;gap:2px;order:1;margin-left:auto}
@@ -180,6 +180,7 @@ body:has(#view[hidden]) :is(.tools,#open,.mid,.save){display:none}
 .row output.mix{width:auto;font-size:12px;color:var(--soft)}
 .big{flex:1;max-width:340px;font-size:15px}
 .side{flex:none;width:112px;padding:0;min-height:40px;font-size:13px;background:none;box-shadow:inset 0 0 0 1.500px #fff}
+.opt,.side{position:relative}.opt::after,.side::after{content:"";position:absolute;inset:-2px 0} /* vùng chạm đủ 44 */
 .side.on{color:var(--accent);box-shadow:inset 0 0 0 1.500px var(--accent)}
 input[type=range]{--a:0%;--b:0%;flex:1;min-width:0;height:var(--tap);margin:0;background:none;appearance:none;-webkit-appearance:none;cursor:pointer;touch-action:pan-y;border-radius:12px}
 input[type=range]::-webkit-slider-runnable-track{height:3px;border-radius:3px;background:linear-gradient(90deg,var(--track) var(--a),#fff var(--a) var(--b),var(--track) var(--b))}
