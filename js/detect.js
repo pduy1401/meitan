@@ -2,7 +2,7 @@
 (function () {
 'use strict';
 const CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21', M = 'https://storage.googleapis.com/mediapipe-models/';
-let ready, ok = false, ever = false, off, used = false, runs = 0, idle;
+let mending = null, ready, ok = false, ever = false, off, used = false, runs = 0, idle;
 /* Safari 16 có OffscreenCanvas nhưng không có WebGL trong đó, mà thư viện lại chọn nhầm khi app chạy từ màn hình chính: tự đưa canvas cho nó */
 const board = () => { if (off == null) { off = false; try { const g = new OffscreenCanvas(1, 1).getContext('webgl2'); off = !!g; g.getExtension('WEBGL_lose_context').loseContext(); } catch {} } return off ? new OffscreenCanvas(1, 1) : document.createElement('canvas'); };
 /* điện thoại: ba mô hình chiếm chừng 270 MB nên trả lại khi lưu, khi ghép ảnh hoặc khi rảnh; mất mạng thì giữ vì có thể không tải lại được */
@@ -12,7 +12,7 @@ const close = o => o && o.then(D => { for (const k in D) drop(D[k]); }, () => {}
    Vì vậy trước và sau khi chạy đều hỏi xem còn không, mất thì dựng lại bộ đó */
 const lost = t => { try { const g = t.board.getContext('webgl2'); return !g || g.isContextLost(); } catch { return true; } };
 const refetch = async k => { for (let n = 0;; n++) try { const r = await fetch(M + PART[k][0]); if (!r.ok) throw new Error('model '+r.status); return await r.blob(); } catch (e) { if (n > 1) throw e; await new Promise(q => setTimeout(q, 800*(n+1))); } };
-function free() { clearTimeout(idle); if (!used || runs || !(navigator.maxTouchPoints > 1) || !navigator.onLine) return; const o = ready; ready = null; ok = false; close(o); const h = hand; hand = null; close(h); }
+function free() { clearTimeout(idle); if (!used || runs || mending || !(navigator.maxTouchPoints > 1) || !navigator.onLine) return; const o = ready; ready = null; ok = false; close(o); const h = hand; hand = null; close(h); }
 const rest = () => { clearTimeout(idle); if (used && !runs) idle = setTimeout(free, 20000); };
 /* ba mô hình [địa chỉ, số byte]. App tự tải để đếm được phần đã về thật, rồi đưa cho thư viện dưới dạng tệp tạm trong máy (blob): thư viện vẫn đọc theo một lối như cũ, mỗi tệp chỉ tải một lần và đúng địa chỉ mà sw.js giữ.
    Lõi wasm vẫn để thư viện tự tải để vừa tải vừa dịch, nên chỉ tính vào tổng khi đã về hết. Đổi mô hình thì sửa cả số byte */
@@ -82,9 +82,12 @@ async function hands(src, full, poses) {
 const avg = (f, i) => f.reduce((s, p) => s + p[i], 0) / f.length;
 
 let dull = 0;
+/* dựng lại bộ nào đã mất card đồ hoạ; gọi nhiều lần cùng lúc thì chỉ làm một lần */
+const mend = D => mending || (mending = (async () => { for (const k in D) if (lost(D[k])) D[k] = await D[k].again(); })().finally(() => { mending = null; }));
+/* vừa quay lại app hoặc sắp chọn ảnh: dựng sẵn để mở ảnh khỏi chờ. Lỗi thì thôi, lúc mở ảnh sẽ làm lại. only: chỉ sửa bộ đang có, không tải bộ đã trả */
+async function warm(only) { if (!ever || runs || (!ready && only)) return false; clearTimeout(idle); try { await mend(await load()); return true; } catch (e) { console.warn(e); return false; } finally { if (!runs) { clearTimeout(idle); if (used) idle = setTimeout(free, 60000); } } }
 async function run(src) {
-  const D = await load(), W = src.width, H = src.height;
-  for (const k in D) if (lost(D[k])) D[k] = await D[k].again();
+  const D = await load(), W = src.width, H = src.height; await mend(D);
   const k = Math.min(1, 1280 / Math.max(W, H)), im = Shape.mk(W*k, H*k); im.getContext('2d').drawImage(src, 0, 0, im.width, im.height);
   // đệm thành ảnh vuông: mô hình đo lệch khi ảnh không vuông
   const n = Math.max(im.width, im.height), sq = Shape.mk(n, n), sx = sq.getContext('2d'), kx = n/im.width, ky = n/im.height;
@@ -260,5 +263,5 @@ function analyse(src, faces, seg) {
   if (faces.length) { const m = i => faces.reduce((t, f) => t+avg(f, i), 0)/faces.length, big = Math.max(...faces.map(f => Shape.frame(f, W, H).fw))/W; flash = [m(0), m(1), Math.min(1.6, Math.max(.6, big*4.5))]; }
   return { seg: seg || blank, info: { flash, skinRef: sd || [.85, .68, .58], lipMean: lips.length ? lips[lips.length>>1] : .45, mean, rough: rn ? rough/rn : .03 } };
 }
-window.Detect = { guess, loadHand, hands, get loaded() { return ok; }, get ever() { return ever; }, get pending() { return !!ready && !ok; }, get step() { return step(); }, get saved() { return Promise.all(saved); }, load, free, run: safeRun, analyse, hairOf };
+window.Detect = { guess, warm, loadHand, hands, get loaded() { return ok; }, get ever() { return ever; }, get pending() { return !!ready && !ok; }, get step() { return step(); }, get saved() { return Promise.all(saved); }, load, free, run: safeRun, analyse, hairOf };
 })();

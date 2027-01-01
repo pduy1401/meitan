@@ -29,6 +29,11 @@ const archive = id => { if (!id) return Promise.resolve(false); known.delete(id)
 const gallery = {
   /* cả bản đang dở mà không thẻ nào dùng cũng bày ra */
   async list() { let A, M; await tx('readonly', s => { const a = s.getAll(IDBKeyRange.bound('g:', 'g:\uffff')), b = s.getAll(metas()); a.onsuccess = () => { A = a.result; }; b.onsuccess = () => { M = b.result; }; }); const used = await inUse(); return [...A, ...M.filter(m => good(m) && !used.has(m.id)).map(lite)].sort((a, b) => b.at-a.at); },
+  /* cất thẳng một ảnh vừa làm hàng loạt: chỉ giữ tệp gốc và các bước, như một bản đã chỉnh bình thường */
+  async add(m, file) {
+    if (navigator.storage && navigator.storage.estimate) { const e = await navigator.storage.estimate().catch(() => null); if (e && e.quota && e.quota-e.usage < file.size+2*SPARE) throw new Error('full'); }
+    const w = { ...m, v:V, box:m.id, keys:['file'], bytes:file.size }; return tx('readwrite', s => { s.put(file, bk(m.id, 'file')); s.put(w, hk(m.id)); s.put(lite(w), gk(m.id)); });
+  },
   /* đưa về lại thành bản dở để mở; đang là bản dở rồi thì thôi */
   back:id => tx('readwrite', (s, out) => { const r = s.get(hk(id)); r.onsuccess = () => { const m = good(r.result); if (!m) return; s.put(m, mk(id)); s.delete(hk(id)); s.delete(gk(id)); out(true); }; }),
   drop:ids => { for (const id of ids) known.delete(id); return tx('readwrite', s => { for (const id of ids) for (const k of [hk(id), mk(id)]) { const r = s.get(k); r.onsuccess = () => { if (r.result) wipe(s, r.result); s.delete(k); s.delete(gk(id)); }; } }); },

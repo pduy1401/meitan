@@ -362,3 +362,12 @@ input[type=range]::-moz-range-thumb{width:var(--thumb);height:var(--thumb);borde
 @media (forced-colors:active){[aria-pressed=true],[aria-selected=true]{outline:2px solid Highlight}}
 /* máy tính: 20 nút vừa một hàng */
 @media (min-width:1200px){#tabs{gap:2px}#tabs button{flex:0 1 84px;min-width:0;padding-inline:0}}
+/* Ảnh thẻ: danh sách chỗ chưa đạt */
+.idl{flex:1 1 100%;min-width:0;max-height:min(34vh,260px);margin:0;padding:0 2px;list-style:none;overflow:hidden auto;overscroll-behavior:contain;touch-action:pan-y}
+.idl li{display:flex;align-items:center;gap:10px;padding:8px 0 8px 18px;position:relative}
+.idl li::before{content:'';position:absolute;left:2px;top:15px;width:8px;height:8px;border-radius:50%;background:#ffb547}
+.idl .bad::before{background:#ff6b85}.idl .ok::before{background:#4fd18b}.idl .say::before{display:none}
+.idl .say{padding-left:2px;font-size:13px;color:var(--soft)}
+.idl div{flex:1;min-width:0}.idl b{display:block;font-weight:600}.idl span{display:block;font-size:13px;color:var(--soft)}
+.idl button{flex:none}.idl button span{color:inherit}
+.bar .nho{flex:1 1 0;min-width:0;max-width:64px;padding:0;font-size:18px}

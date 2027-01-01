@@ -215,7 +215,7 @@ const TABS = [
     ['Cỡ ảnh lưu', [{ size:true }]]] },
   { id:'brush', name:'Nắn tay', icon:'M8 12V5.500a1.500 1.500 0 0 1 3 0V11M11 10.500V4a1.500 1.500 0 0 1 3 0v6.500M14 11V5.500a1.500 1.500 0 0 1 3 0V14c0 4-2 7-6 7-3 0-4.500-1.500-6-4.500L3.500 13c.8-1 2-1 3 .3L8 15' },
   { id:'idphoto', name:'Ảnh thẻ', icon:'M5 3h14v18H5zM12 12a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM7.500 18c0-2.500 2-3.500 4.500-3.500s4.500 1 4.500 3.500', subs:[
-    ['Cỡ ảnh', [{ ids:true }]], ['Nền ảnh', [{ idbg:true }, s('bgEdge','Mềm viền','g')]], ['Tờ in', [{ sheet:true }]]] },
+    ['Cỡ ảnh', [{ ids:true }]], ['Kiểm tra', [{ idtest:true }]], ['Nền ảnh', [{ idbg:true }, s('bgEdge','Mềm viền','g')]], ['Áo', [{ idao:true }]], ['Tờ in', [{ sheet:true }]]] },
 ];
 /* từng màu: tên, màu nút; khoá của ba thanh nằm trong Engine.HSL */
 const HUES = [['Đỏ','#e5484d'],['Cam','#f0883e'],['Vàng','#e8c93a'],['Xanh lá','#46b35a'],['Xanh ngọc','#35bdb6'],['Xanh dương','#4a7fe8'],['Tím','#8b5cd6'],['Hồng','#e05cae']], HSL = Engine.HSL.flat();
@@ -777,7 +777,9 @@ function autoTargets() {
   }
   for (const f of det.faces) { const { fw, fh } = Shape.frame(f, src.width, src.height); const wide = fh ? fw/fh : .8;
     // chỉ thon nhẹ khi mặt thật sự rộng; mặt cân đối hoặc gầy thì giữ nguyên
-    faces.push({ slim:clamp((wide-.86)*1.2, 0, .12), jaw:clamp((wide-.9)*.8, 0, .06), eyeSize:.16, noseWing:-.1, smile:.08, lipTint:.28, blush:clamp(.16-(red-.2)*1.6, .04, .16) }); } // môi, má hồng nhẹ như son dưỡng có màu
+    faces.push({ slim:clamp((wide-.86)*1.2, 0, .12), jaw:clamp((wide-.9)*.8, 0, .06), eyeSize:.16, noseWing:-.1, smile:.08, lipTint:.28, blush:clamp(.16-(red-.2)*1.6, .04, .16) });
+    // có nọng thì gọn vừa phải, không thấy nọng thì để nguyên
+    let n = 0; try { n = det.mask ? Shape.doubleChin(f, det.faces, src.width, src.height, { img:det.mask.img, seg:skinMap(), hair:det.hair }) : 0; } catch (e) { console.warn(e); } if (n > .25) faces.at(-1).dchin = Math.round((.3+.35*n)*100)/100; } // môi, má hồng nhẹ như son dưỡng có màu
   const p = det.poses[0];
   if (p) {
     g.neck = .03;
@@ -852,7 +854,7 @@ function panel() {
   let subs = [], pickSub = i => { sub[tab] = i; panel(); layout(); }, si = sub[tab] || 0;
   const list = []; // các thanh kéo của mục này
   const item = (d, name = d.label) => { list.push(d); const b = btn('item', name, d.icon || ICON[d.k] || ICON.autoAmt); b.dataset.k = d.k; b.setAttribute('aria-pressed', false); dotOn(b, changed(d)); b.onclick = () => { cur[key] = d.k; panel(); }; strip.append(b); };
-  const kind = (name, on, go, look) => { const b = btn('item kind', name, null); const i = el('i', 'look'); if (look) i.style.background = look; b.prepend(i); b.on = on; b.setAttribute('aria-pressed', on()); b.onclick = go; strip.append(b); };
+  const kind = (name, on, go, look) => { const b = btn('item kind', name, null); const i = el('i', 'look'); if (look) i.style.background = look; b.prepend(i); b.on = on; b.setAttribute('aria-pressed', on()); b.onclick = go; strip.append(b); return i; };
   const pill = (name, on, go) => { const b = btn('pill', name); b.on = on; b.setAttribute('aria-pressed', on()); b.onclick = go; strip.append(b); };
   const sizer = (k, m) => item({ k:'b_size', label:'Cỡ cọ', free:true, min:3, get:() => rubSize[k]/m, set:v => { rubSize[k] = v*m; layout(); } });
   const shape = () => [S.g.bgShape > 0, S.g.bgRegion > 0].join(), shape0 = shape();
@@ -893,7 +895,10 @@ function panel() {
         if (d.hsl) { hslPanel(opts, strip, item); continue; }
         if (d.ids) { idSizes(pill, bar, hint, opts); continue; }
         if (d.sheet) { idSheet(bar, hint); continue; }
-        if (d.idbg) { if (idCrowd()) hint(idCrowd()); const n = S.g.bgNew || 0; kind('Giữ nền', () => !(S.g.bgNew > 0), put({ bgNew:0 }), '#2a2a2e'); for (const [t, c] of [['Trắng', '#ffffff'], ['Xanh', '#3d8bd4']]) kind(t, () => S.g.bgNew === 1 && S.g.bgC === c, put({ bgNew:1, bgC:c }), c); if (n) strip.append(el('i', 'sep')); continue; }
+        if (d.idtest) { idTest(bar, hint, opts); continue; }
+        if (d.idao) { idWear(strip, bar, hint); continue; }
+        if (d.idbg) { if (idCrowd()) hint(idCrowd()); const n = S.g.bgNew || 0; kind('Giữ nền', () => !(S.g.bgNew > 0), put({ bgNew:0 }), '#2a2a2e'); for (const [t, c] of window.Backdrop ? Backdrop.COLORS : [['Trắng', '#ffffff'], ['Xanh', '#3d8bd4']]) kind(t, () => S.g.bgNew === 1 && S.g.bgC === c, put({ bgNew:1, bgC:c }), c);
+          own(S.g.bgC || '#ffffff', c => { S.g.bgNew = 1; S.g.bgC = c; }); scenes(kind); if (n) strip.append(el('i', 'sep')); continue; }
         if (d.contour) { CONTOUR.forEach(([n, o]) => pill(n, () => { const f = S.faces[pick0()]; return Object.keys(o).every(k => (f[k] || 0) === o[k]); }, () => { for (const k in o) setV('f', k, o[k]); setBefore(false); commit(); panel(); draw(); })); strip.append(el('i', 'sep')); continue; }
         if (d.hairs) { const on = () => S.g.hair > 0 ? S.g.hairColor : ''; kind('Tắt', () => !on(), put({ hair:0 }), '#2a2a2e');
           for (const [n, c] of HAIR) kind(n, () => on() === c, () => { cur[key] = 'hair'; put({ hairColor:c, hair:S.g.hair > 0 ? S.g.hair : .8 })(); }, strand(c));
@@ -902,7 +907,7 @@ function panel() {
           kind('Ảnh của bạn', () => n() === 6, () => backFile.click(), S.g.bgPhoto && n() === 6 ? photoLook(S.g.bgPhoto) : `${icoUrl} center/56% no-repeat,#2a2a2e`);
           for (const [t, c] of BACKS) kind(t, () => n() === 1 && S.g.bgC === c, put({ bgNew:1, bgC:c }), c);
           own(S.g.bgC || '#ffffff', c => { S.g.bgNew = 1; S.g.bgC = c; });
-          GRADS.forEach((t, i) => { const [a, b, k] = Engine.GRAD[i]; kind(t, () => n() === i+2, put({ bgNew:i+2 }), k === 3 ? `radial-gradient(circle at 50% 42%,${a},${b} 85%)` : `linear-gradient(${a},${b})`); }); strip.append(el('i', 'sep')); continue; }
+          GRADS.forEach((t, i) => { const [a, b, k] = Engine.GRAD[i]; kind(t, () => n() === i+2, put({ bgNew:i+2 }), k === 3 ? `radial-gradient(circle at 50% 42%,${a},${b} 85%)` : `linear-gradient(${a},${b})`); }); scenes(kind, true); strip.append(el('i', 'sep')); continue; }
         if (d.colors) { const now = S.faces[pick0()][d.colors] || d.list[0], amt = d.colors === 'lipColor' ? 'lipTint' : 'blush', pick = c => { setV('f', d.colors, c); ensure(amt, .5); };
           for (const c of d.list) { const b = btn('sw'); b.style.setProperty('--c', c); b.setAttribute('aria-label', 'Màu '+(COLORS[c] || c)); b.setAttribute('aria-pressed', c === now); b.onclick = () => { pick(c); cur[key] = amt; commit(); panel(); draw(); }; strip.append(b); }
           const i = el('input', 'pick'); i.type = 'color'; i.value = now; i.setAttribute('aria-label', 'Chọn màu khác'); i.oninput = () => { setBefore(false); live = true; pick(i.value); draw(); }; picked(i); strip.append(i, el('i', 'sep')); }
@@ -989,6 +994,21 @@ const backFile = el('input'); backFile.type = 'file'; backFile.accept = 'image/*
 // iOS 16 chưa đọc được HEIC: chỉ xin ảnh thường để máy tự đổi sang JPG
 if (/iP(hone|ad|od).* OS 16_/.test(navigator.userAgent)) $('#file').accept = backFile.accept = 'image/*';
 backFile.onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) setBack(f); };
+/* phông vẽ sẵn (js/backdrop.js): dựng đúng khung ảnh rồi dùng như ảnh nền của người dùng. made: phông nào đã dựng cho ảnh nào thì dùng lại */
+/* ảnh nhỏ trên nút: mỗi lượt vẽ một cái để mở mục không khựng, vẽ rồi thì giữ */
+const tiles = {}, tileQ = []; let tileT = 0;
+function tile(i, key, make) { const put = (e, u) => { e.style.background = `url(${u}) center/cover`; }; if (tiles[key]) { put(i, tiles[key]); return; } i.style.background = '#2a2a2e'; tileQ.push([i, key, make]);
+  const go = () => { tileT = 0; let q; while ((q = tileQ.shift())) { if (!q[0].isConnected) continue; if (!tiles[q[1]]) try { const c = q[2](); tiles[q[1]] = c.toDataURL('image/jpeg', .88); c.width = 0; } catch (e) { console.warn(e); continue; } put(q[0], tiles[q[1]]); break; } if (tileQ.length) tileT = setTimeout(go, 16); }; if (!tileT) tileT = setTimeout(go, 60); }
+const made0 = new Map(), sceneOf = () => S.g.bgNew === 6 && [...made0].find(([, v]) => v === S.g.bgPhoto);
+function scenes(kind, mine) {
+  if (!mine) kind('Ảnh của bạn', () => S.g.bgNew === 6 && !sceneOf(), () => backFile.click(), S.g.bgNew === 6 && S.g.bgPhoto && !sceneOf() ? photoLook(S.g.bgPhoto) : `${icoUrl} center/56% no-repeat,#2a2a2e`); if (!window.Backdrop) return;
+  for (const q of Backdrop.LIST) tile(kind(q.name, () => { const o = sceneOf(); return !!o && o[0].startsWith(q.id+'|'); }, () => setScene(q.id)), 'p_'+q.id, () => Backdrop.thumb(q.id, 96));
+}
+function setScene(id) {
+  if (!src || busy || opening || working) return; const k = Math.min(1, (PHONE ? 2048 : 4096)/Math.max(full.width, full.height)), w = Math.round(full.width*k), h = Math.round(full.height*k), key = `${id}|${w}x${h}`; let n = made0.get(key);
+  if (!photos.has(n)) try { photos.set(n = ++photoN, Backdrop.draw(id, w, h)); made0.set(key, n); } catch (e) { console.error(e); toast('Chưa dựng được phông này. Hãy thử lại.'); return; }
+  S.g.bgNew = 6; S.g.bgPhoto = n; setBefore(false); commit(); draw(); panel();
+}
 async function setBack(f) {
   if (!src || busy || opening || working) return; const id = shown, B = $('#busy'); let c; working = true; syncBar(); panel(); B.textContent = 'Đang đọc ảnh nền…'; B.hidden = false;
   try { const b = await decode(f); c = toCanvas(b, PHONE ? 2048 : 4096); drop(b); } catch (e) { console.error(e); toast(e.message === 'heic-net' ? 'Chưa tải được bộ đọc ảnh iPhone. Kiểm tra mạng rồi thử lại.' : 'Không đọc được tệp này. App nhận ảnh HEIC, JPG, PNG và WebP.'); }
@@ -1019,7 +1039,7 @@ function autoPanel(item, strip, bar, hint) {
   hint('Kéo Mức làm đẹp để tăng giảm tất cả, hoặc chỉnh riêng từng phần.');
   item({ k:'autoAmt', label:'Mức làm đẹp', def:1, get:() => S.auto.amt, set:v => applyAuto(v) });
   const all = TABS.flatMap(x => x.subs || []).flatMap(x => x[1]), NAME = { eyeSize:'Cỡ mắt', lipTint:'Hồng môi', blush:'Hồng má', bright:'Độ sáng ảnh' };
-  for (const k of ['smooth','white','pink','lipTint','blush','eyeSize','slim','waist','belly','legLen','bright']) if (k in S.auto.g || S.auto.faces.some(f => k in f)) { const d = all.find(x => x.k === k); item({ ...d, all:true, label:NAME[k] || d.label, get:() => every(() => getV(d)), set:v => every(() => setV(d.scope, k, v)) }); }
+  for (const k of ['smooth','white','pink','lipTint','blush','eyeSize','dchin','slim','waist','belly','legLen','bright']) if (k in S.auto.g || S.auto.faces.some(f => k in f)) { const d = all.find(x => x.k === k); item({ ...d, all:true, label:NAME[k] || d.label, get:() => every(() => getV(d)), set:v => every(() => setV(d.scope, k, v)) }); }
   const b = btn('item', 'Tính lại', 'M20 12a8 8 0 1 1-2.500-5.800M20 3v5h-5'); b.onclick = () => { autoLips(); S.auto = null; applyAuto(1, true); setBefore(false); commit(); panel(); draw(); }; strip.append(b);
 }
 /* ảnh nhỏ của preset chỉ tính khi cuộn tới, rồi giữ lại đến khi mở ảnh khác */
@@ -1167,6 +1187,13 @@ async function recMany() {
 }
 /* từ màn hình đầu: lấy lại ảnh đã làm hàng loạt mà chưa lưu */
 async function loAgain(id) { if (src || busy || opening || modal()) return; modals++; try { await Batch.open({ recs:[], again:id, canShare, deliver, ios:IOS, say:toast }); } finally { modals--; } showDraft(); }
+/* ảnh vừa làm hàng loạt cũng vào Ảnh đã chỉnh: có bước gốc và bước đã áp nên mở lại hoàn tác được. Không cất được thì ảnh vẫn làm xong bình thường, trả về câu báo */
+async function shelveMade(file, d, s0, s1, pic, big) {
+  try { const base = { k:null, big, faces:d.faces.map(f => [f[1][0], f[1][1]]), hands:null }, step = s => ({ s, field:null, base, patches:[], photo:null }), at = Date.now();
+    const m = { id:uid(), name:(file.name || 'anh').replace(/\.[^.]+$/, ''), s:s1, field:null, big, thumb:pic.toDataURL('image/jpeg', .8), at, faces:base.faces, hands:null, base:null, photo:null, patches:[], past:{ first:true, at:1, steps:[step(s0), step(s1)] } };
+    await Promise.race([Draft.gallery.add(m, file), new Promise((_, no) => setTimeout(no, 8000, new Error('slow')))]); return ''; }
+  catch (e) { console.warn('Chưa cất được vào Ảnh đã chỉnh', e); return e.message === 'full' || e.name === 'QuotaExceededError' ? 'Máy sắp hết chỗ nên ảnh này chưa vào Ảnh đã chỉnh.' : ''; } finally { pic.width = 0; }
+}
 async function recFile(file, r, stopped) {
   let f, s0, d; const trash = [];
   try {
@@ -1174,12 +1201,13 @@ async function recFile(file, r, stopped) {
     const z = fitIn(bmp.width, bmp.height); f = bmp.big && z > .999 ? bmp : toCanvas(bmp, Math.max(bmp.width, bmp.height)*z); if (f !== bmp) drop(bmp); s0 = toCanvas(f, PREVIEW); trash.push(f, s0);
     let t; try { await Promise.race([Detect.load(), new Promise((_, no) => { t = setTimeout(no, 60000, new Error('slow')); })]); d = await Detect.run(s0); } catch (e) { console.warn(e); d = { faces:[], poses:[], failed:true, ...Detect.analyse(s0, [], null) }; } finally { clearTimeout(t); }
     trash.push(d.seg, d.hair); if (stopped()) return null;
-    d.own = s0; d.mask = { canvas:d.seg, img:s0, hair:d.hair }; Shape.seeNose(s0, d.faces, d.info.people ? d.seg : null); d.gone = d.faces.map(() => false); d.goneP = d.poses.map(() => false); let err;
+    d.own = s0; d.mask = { canvas:d.seg, img:s0, hair:d.hair }; Shape.seeNose(s0, d.faces, d.info.people ? d.seg : null); d.gone = d.faces.map(() => false); d.goneP = d.poses.map(() => false); let err, was0, made0;
     for (const k of [1, 1, .8, .6]) { let q = null; const was = [S, full, det, field]; // vẽ xong trong một lượt nên mượn tạm các biến của ảnh đang chỉnh
-      try { try { full = f; det = d; field = null; S = fresh(); putRec(S, r, -1); q = shoot(k, true); } finally { [S, full, det, field] = was; }
+      try { try { full = f; det = d; field = null; S = fresh(); was0 = JSON.stringify(S); putRec(S, r, -1); made0 = JSON.stringify(S); q = shoot(k, true); } finally { [S, full, det, field] = was; }
         const blob = await new Promise(ok => q.c.toBlob(ok, 'image/jpeg', .95)); if (!blob || bad(q.E)) throw new Error('toBlob');
         const n = 104, m = Math.min(q.c.width, q.c.height), thumb = Shape.mk(n, n), x = thumb.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(q.c, (q.c.width-m)/2, (q.c.height-m)/2, m, m, 0, 0, n, n);
-        const need = hasX(r) ? 'phần mặt, dáng, trang điểm' : makesUp(r) ? 'trang điểm' : SKIN.some(k => r.g[k]) ? 'phần da' : '', note = [need && d.failed ? `Chưa tải được bộ nhận diện nên chưa có ${need}.` : makesUp(r) && !d.faces.length ? 'Không thấy khuôn mặt nên chưa có trang điểm.' : '', k < 1 ? 'Máy thiếu bộ nhớ nên ảnh nhỏ hơn gốc.' : ''].filter(Boolean).join(' ');
+        const big = document.createElement('canvas'); big.width = big.height = 320; { const y = big.getContext('2d'); y.imageSmoothingQuality = 'high'; y.drawImage(q.c, (q.c.width-m)/2, (q.c.height-m)/2, m, m, 0, 0, 320, 320); }
+        const kept = made0 === was0 ? '' : await shelveMade(file, d, was0, made0, big, bmp.big || null); const need = hasX(r) ? 'phần mặt, dáng, trang điểm' : makesUp(r) ? 'trang điểm' : SKIN.some(k => r.g[k]) ? 'phần da' : '', note = [need && d.failed ? `Chưa tải được bộ nhận diện nên chưa có ${need}.` : makesUp(r) && !d.faces.length ? 'Không thấy khuôn mặt nên chưa có trang điểm.' : '', k < 1 ? 'Máy thiếu bộ nhớ nên ảnh nhỏ hơn gốc.' : '', kept].filter(Boolean).join(' ');
         return { blob, thumb, note }; }
       catch (e) { console.warn(e); err = e; } finally { if (q) q.E.dispose(); }
       await new Promise(ok => setTimeout(ok, 400)); if (stopped()) return null; }
@@ -1260,28 +1288,76 @@ const idNear = (box, who, w, h) => !!box && idFaces().some(i => { if (i === who)
 const idCrowd = () => S.id && S.id.near && !patches.some(p => !p.wr && p.c.width > full.width*.1 && p.c.height > full.height*.1) ? 'Trong khung có thể còn người bên cạnh. Dùng Xoá vật để bỏ, hoặc chọn ảnh chụp một mình.' : '';
 function idSizes(pill, bar, hint, opts) {
   if (!window.IdPhoto || !window.Crop) { hint('Chưa tải được phần ảnh thẻ. Hãy tải lại trang.'); return; } const was = S.id && IdPhoto.sizeOf(S.id.size), off = was && idOff(was), now = was && !off && was.id;
-  hint(off ? ID_OFF+'.' : now ? idCrowd() || idNote : seenFaces().length ? 'Chọn cỡ, app tự cắt theo khuôn mặt. Bạn cần xem lại quy định của nơi nhận ảnh.' : 'Không tìm thấy khuôn mặt. Chọn cỡ rồi bấm Chỉnh khung để tự đặt.');
+  hint(off ? ID_OFF+'.' : now ? idCrowd() || idWarn() || idNote : seenFaces().length ? 'Chọn cỡ, app tự cắt theo khuôn mặt. Bạn cần xem lại quy định của nơi nhận ảnh.' : 'Không tìm thấy khuôn mặt. Chọn cỡ rồi bấm Chỉnh khung để tự đặt.');
   const L = idFaces(), who = idWho(); if (L.length > 1) L.forEach(i => { const b = btn('opt', 'Mặt '+(i+1)), raw = entry.base === base; if (raw) b.dataset.face = i; b.setAttribute('aria-pressed', i === who); b.title = 'Đếm từ trái sang phải'; b.onclick = () => { if (now) { if (i !== who) idCrop(IdPhoto.sizeOf(now), false, i); } else if (raw) { facePick = i; panel(); ringOn(i); } }; opts.append(b); });
   for (const z of IdPhoto.SIZES) pill(z.name, () => now === z.id, () => idCrop(z));
-  const b = btn('big', 'Chỉnh khung'); b.disabled = !now; b.onclick = () => idCrop(IdPhoto.sizeOf(now), true); bar.append(b);
+  if (!now && !off && seenFaces().length) for (const [t, c] of ID_BACK) { const a = btn('primary', `Tạo 3x4 ${t}`); a.onclick = () => idAuto(c); bar.append(a); }
+  else { const b = btn('big', 'Chỉnh khung'); b.disabled = !now; b.onclick = () => idCrop(IdPhoto.sizeOf(now), true); bar.append(b); if (now) { const p = btn('primary', 'Xếp tờ in'); p.onclick = () => makeSheet(IdPhoto.sizeOf(now)); bar.append(p); } }
+}
+/* một chạm: cắt 3x4 theo mặt cho thẳng đầu, thay nền, cân sáng nhẹ. Không đụng tới nét mặt. Xong thì đổi cỡ, đổi nền hay xếp tờ in đều được */
+const ID_BACK = [['nền trắng', '#ffffff'], ['nền xanh', '#3d8bd4']];
+async function idAuto(c) {
+  if (!src || busy || opening || working || saving || modal() || !entry) return; const id = shown, n = visit; await idCrop(IdPhoto.sizeOf('3x4')); if (id !== shown || n !== visit || !S.id || busy) return;
+  const has = !!det.info.people, b = clamp((.5-det.info.mean)*.7, 0, .2); if (has) { S.g.bgNew = 1; S.g.bgC = c; delete S.g.bgPhoto; } if (b > .03 && !S.g.bright) S.g.bright = Math.round(b*100)/100;
+  commit(); panel(); draw(); toast(has ? 'Xong ảnh 3x4. Đổi cỡ hoặc bấm Xếp tờ in đều được.' : 'Đã cắt 3x4. App chưa tách được người nên giữ nền cũ.');
 }
 function idSheet(bar, hint) {
   const z = window.IdPhoto && S.id && IdPhoto.sizeOf(S.id.size); if (!z) { hint('Hãy chọn cỡ ở mục Cỡ ảnh trước.'); return; } if (idOff(z)) { hint(ID_OFF+' ở mục Cỡ ảnh.'); return; }
   const { nx, ny } = IdPhoto.plan(z); hint(`${nx*ny} ảnh ${z.name} trên giấy 10x15 cm, có đường cắt. In đúng cỡ gốc, đừng chọn thu phóng.`); const b = btn('primary big', 'Xếp tờ in 10x15 cm'); b.onclick = () => makeSheet(z); bar.append(b);
 }
-async function idCrop(z, adjust, to) {
+/* sau khi cắt: cân vai cho ngang, rồi mặc áo nếu có chọn. Trả ảnh mới hoặc giữ nguyên r */
+async function idDress(r, w0, h0, o) {
+  const c = r.canvas, t = toCanvas(c, PREVIEW), d = det.failed ? null : mapDet(r.map, w0, h0, c.width, c.height, t); t.width = 0; if (!d || !d.faces.length) return o.ao ? 'Áo chỉ ghép được khi thấy rõ khuôn mặt.' : '';
+  const who = d.faces.reduce((a, f, i) => Math.abs(f[1][0]-.5) < Math.abs(d.faces[a][1][0]-.5) ? i : a, 0); let q = { image:c, face:d.faces[who], pose:d.poses.find(p => Math.abs(p[0][0]-d.faces[who][1][0]) < .12) || null, seg:d.info.people ? d.seg : null, hair:d.hair || null }, note = '';
+  const swap = n => { if (q.image !== n.canvas) q.image.width = 0; q = { ...q, image:n.canvas, seg:n.seg || q.seg, hair:n.hair || q.hair, face:n.face || q.face, pose:n.pose || q.pose }; };
+  try { if (o.lv && window.IdCheck && q.seg) { const n = IdCheck.level(q); if (n) { swap(n); o.deg = n.deg; r.alt = { seg:q.seg, hair:q.hair, pose:q.pose }; } } } catch (e) { console.warn(e); }
+  if (o.ao && window.Outfit) { if (!q.seg) note = 'App chưa tách được người nên chưa ghép được áo.'; else try { const n = await Outfit.compose({ ...q, id:o.ao, tune:o.aoT }); if (n) swap(n); else note = 'Mặt quay nhiều quá nên chưa ghép được áo. Hãy chọn ảnh nhìn thẳng.'; } catch (e) { console.error(e); note = 'Chưa ghép được áo. Hãy thử lại.'; } if (note) o.ao = ''; }
+  if (o.ao) { r.seg = q.seg; r.hair = q.hair; } r.canvas = q.image; return note;
+}
+/* more: đổi áo hay cân vai thì giữ nguyên khung đang có */
+async function idCrop(z, adjust, to, more) {
   if (!src || busy || opening || working || saving || modals || !entry) return; if (pend || live) commit(); setBefore(false);
   const id = shown, now = S, H = history[hpos], fp = facePick, keep = {}; let who = to ?? idWho(); for (const k of ['bgNew', 'bgC', 'bgEdge', 'bgPhoto']) keep[k] = now.g[k];
-  const undo = () => { const i = history.indexOf(H); if (i >= 0) hpos = i; restore(H); facePick = fp; panel(); draw(); syncBar(); }; let r, box;
+  const own = now.id && now.id.v === visit, o = { lv:own ? now.id.lv !== false : true, ao:own && now.id.ao || '', aoT:own && now.id.aoT || null, ...more }; let note = ''; const undo = () => { const i = history.indexOf(H); if (i >= 0) hpos = i; restore(H); facePick = fp; panel(); draw(); syncBar(); }; let r, box;
   try {
     if (H !== entry) restore(entry); const w0 = full.width, h0 = full.height;
     if (adjust) { modals++; try { r = await Crop.open({ image:full, ratio:z.w/z.h, rect:now.id && now.id.v === visit ? now.id.box : null, title:'Chỉnh khung '+z.name, lock:true }); } finally { modals--; } if (id !== shown) return; if (!r) return undo(); box = IdPhoto.rectOf(r.map, r.canvas.width, r.canvas.height);
       if (box) { const far = i => { const [x, y] = faceMid(i, w0, h0); return Math.hypot(x-box.cx, y-box.cy); }; who = idFaces().reduce((a, b) => a < 0 || far(b) < far(a) ? b : a, -1); } }
+    else if (more && own && now.id.box) { box = now.id.box; r = IdPhoto.cut(full, box); }
     else { box = IdPhoto.rect(who < 0 ? null : det.faces[who], w0, h0, det.info.people ? det.mask.canvas : null, z); r = IdPhoto.cut(full, box); }
-    await applyCrop(r, w0, h0, id, () => { delete S.g.height; delete S.g.legLen; for (const k in keep) if (keep[k] == null) delete S.g[k]; else S.g[k] = keep[k]; S.id = { size:z.id, box, v:visit, who, near:idNear(box, who, w0, h0) };
-      const i = history.indexOf(entry0); if (PHONE && i >= 0 && now.id && now.id.v === visit) hpos = i; }); // máy ít bộ nhớ: cỡ mới thay cỡ vừa thử, để còn chỗ cho các bước trước đó
-    if (id === shown && box && box.tight) toast('Ảnh chụp sát quá nên đầu sẽ to hơn mức thường gặp.');
+    if (r.canvas !== full && r.map.a*r.map.d-r.map.b*r.map.c > 0) { if (o.ao || o.lv) { const B = $('#busy'); busy = true; B.textContent = o.ao ? 'Đang mặc áo…' : 'Đang cân vai…'; B.hidden = false; panel(); syncBar(); await new Promise(q => setTimeout(q, 40)); } note = await idDress(r, w0, h0, o); if (id !== shown) { r.canvas.width = 0; return; } busy = false; }
+    await applyCrop(r, w0, h0, id, () => { delete S.g.height; delete S.g.legLen; for (const k in keep) if (keep[k] == null) delete S.g[k]; else S.g[k] = keep[k]; S.id = { size:z.id, box, v:visit, who, near:idNear(box, who, w0, h0), lv:o.lv, ao:o.ao, aoT:o.aoT };
+      let i = history.indexOf(entry0); if (more && i >= 0) for (let j = history.indexOf(H); j > i; j--) { const q = JSON.parse(history[j].s).id; if (q && q.v === visit && !q.ao) { i = j; break; } } // thử nhiều áo: hoàn tác thì về ảnh thẻ chưa mặc áo
+      if (PHONE && i >= 0 && now.id && now.id.v === visit) hpos = i; }); // máy ít bộ nhớ: cỡ mới thay cỡ vừa thử, để còn chỗ cho các bước trước đó
+    if (id === shown && note) toast(note); else if (id === shown && box && box.tight) toast('Ảnh chụp sát quá nên đầu sẽ to hơn mức thường gặp.');
   } catch (e) { console.error(e); if (id !== shown) return; busy = false; $('#busy').hidden = true; undo(); toast('Chưa cắt được ảnh. Hãy thử lại.'); }
+}
+/* ---------- kiểm tra ảnh thẻ (js/idcheck.js) ----------
+   Đo trên ảnh đang thấy, sửa gì thì đo lại. Mức so sánh là mức thường gặp, không phải quy định */
+let idSeen = { at:null, L:null }, idT = 0;
+function idScan() {
+  const H = history[hpos], z = window.IdPhoto && S.id && IdPhoto.sizeOf(S.id.size); if (!window.IdCheck || !z || !H || det.failed) return null; if (idSeen.at === H) return idSeen.L; clearTimeout(idT);
+  idT = setTimeout(() => { if (history[hpos] !== H || tab !== 'idphoto') return; if (busy || working || live || stroke || before) { idScan(); return; } let L = [];
+    try { const c = toCanvas(cv, 900), i = det.faces.reduce((a, f, j) => det.gone[j] ? a : a < 0 || Math.abs(f[1][0]-.5) < Math.abs(det.faces[a][1][0]-.5) ? j : a, -1), f = det.faces[i] || null;
+      L = IdCheck.check({ image:c, face:f, pose:f && det.poses.find(p => Math.abs(p[0][0]-f[1][0]) < .12) || null, seg:skinMap(), hair:det.hair || null, size:z, box:S.id.box, W:full.width, H:full.height, people:!!det.info.people, back:S.g.bgNew > 0 }) || []; if (c !== cv) c.width = 0; if (S.g.bgNew === 1) L = L.filter(q => q.act !== 'back'); if (S.id.near && idCrowd()) L.unshift({ k:'near', level:'warn', text:'Có thể còn người bên cạnh trong khung', fix:'Dùng Xoá vật để bỏ, hoặc chọn ảnh chụp một mình.', act:'' }); }
+    catch (e) { console.warn(e); L = null; }
+    idSeen = { at:H, L }; if (!live && !stroke) panel(); }, 250); return undefined;
+}
+const idWarn = () => { const L = idScan(); return L && L.length ? `${L[0].text.replace(/\.$/, '')}.${L.length > 1 ? ` Còn ${L.length-1} chỗ nữa nên sửa.` : ''} Xem mục Kiểm tra.` : ''; };
+const ID_ACT = { frame:['Chỉnh khung', () => idCrop(IdPhoto.sizeOf(S.id.size), true)], back:['Đổi nền', () => { sub.idphoto = 2; panel(); }], light:['Cân sáng', () => { const b = clamp((.5-det.info.mean)*.7, -.2, .25); S.g.bright = Math.round(((S.g.bright || 0)+(Math.abs(b) < .05 ? .08 : b))*100)/100; setBefore(false); commit(); panel(); draw(); }], level:['Cân vai', () => idCrop(IdPhoto.sizeOf(S.id.size), false, undefined, { lv:true })] };
+function idTest(bar, hint) {
+  const z = window.IdPhoto && S.id && IdPhoto.sizeOf(S.id.size); if (!z) { hint('Chọn cỡ ở mục Cỡ ảnh trước, app sẽ xem ảnh đạt chưa.'); return; } const L = idScan(); if (L === undefined) { hint('Đang xem ảnh…'); return; } if (!L) { hint('Chưa kiểm tra được ảnh này.'); return; }
+  const box = el('ul', 'idl'); if (!L.length) box.append(el('li', 'ok', 'Chưa thấy chỗ nào cần sửa.')); for (const q of L) { const li = el('li', q.level), t = el('div'); t.append(el('b', '', q.text), el('span', '', q.fix)); li.append(t); const a = ID_ACT[q.act]; if (a && !(q.act === 'level' && S.id.v !== visit)) { const b = btn('', a[0]); b.onclick = a[1]; li.append(b); } box.append(li); }
+  box.append(el('li', 'say', 'So với mức thường gặp. Bạn xem thêm quy định của nơi nhận ảnh.')); bar.append(box);
+}
+/* ---------- áo (js/outfit.js) ---------- */
+function idWear(strip, bar, hint) {
+  if (!window.Outfit) { hint('Chưa tải được phần ghép áo. Hãy tải lại trang.'); return; } const z = window.IdPhoto && S.id && IdPhoto.sizeOf(S.id.size); if (!z) { hint('Hãy chọn cỡ ở mục Cỡ ảnh trước, rồi chọn áo.'); return; }
+  if (!seenFaces().length || !det.info.people) { hint('Chưa thấy rõ người trong ảnh nên chưa ghép được áo.'); return; } const own = S.id.v === visit, now = own && S.id.ao || '', put = o => idCrop(z, false, undefined, o);
+  const add = (id, name, on, go) => { const b = btn('item kind', name), i = el('i', 'look'); if (id) tile(i, 'a_'+id, () => Outfit.thumb(id, 112)); else i.style.background = '#2a2a2e'; b.prepend(i); b.setAttribute('aria-pressed', on); b.onclick = go; strip.append(b); };
+  add('', 'Áo của bạn', !now, () => { if (now) put({ ao:'', aoT:null }); }); for (const q of Outfit.LIST) add(q.id, q.name, now === q.id, () => { if (now !== q.id) put({ ao:q.id, aoT:now ? S.id.aoT : null }); });
+  if (!now) { hint('Chọn áo, app tự mặc theo cổ và vai.'); return; } const t = { dx:0, dy:0, k:1, ...(S.id.aoT || {}) }; hint('Chưa khớp thì chỉnh thêm ở hàng nút dưới.');
+  for (const [n, say, o] of [['↑', 'Áo lên', { dy:t.dy-.03 }], ['↓', 'Áo xuống', { dy:t.dy+.03 }], ['←', 'Áo sang trái', { dx:t.dx-.03 }], ['→', 'Áo sang phải', { dx:t.dx+.03 }], ['−', 'Áo nhỏ lại', { k:t.k-.04 }], ['+', 'Áo to ra', { k:t.k+.04 }]]) { const b = btn('nho', n), v = { ...t, ...o }; b.title = say; b.setAttribute('aria-label', say); b.disabled = Math.abs(v.dx) > .35 || Math.abs(v.dy) > .35 || v.k < .75 || v.k > 1.35; b.onclick = () => put({ aoT:v }); bar.append(b); }
 }
 async function makeSheet(z) {
   if (!src || busy || opening || working || saving || modal()) return; if (pend || live) commit(); setBefore(false); const id = shown, B = $('#busy'); let blob, n, c;
@@ -1454,13 +1530,13 @@ function keepThumb() { if (before && keep.thumb) return keep.thumb; const n = 32
 const nets = new WeakMap(), netOf = f => { if (!nets.has(f)) { nets.set(f, new Blob([f.data])); keyOf.set(f, uid()); } return nets.get(f); }, isNet = f => !!f && f.data instanceof Float32Array;
 const netIn = async (f, blobs) => ({ w:f.w, h:f.h, data:new Float32Array(await blobs[f.fk].arrayBuffer()) });
 /* các canvas mà bước H cần giữ */
-function picsOf(H) { const ph = photos.get(photoOf(H.s)), L = H.base === origin ? [] : [[H.base.full0, 'image/jpeg']]; if (ph) L.push([ph, 'image/jpeg']); for (const p of H.patches) { L.push([p.c, 'image/png']); if (p.hole) L.push([p.hole, 'image/png']); } return L; }
+function picsOf(H) { const ph = photos.get(photoOf(H.s)), L = H.base === origin ? [] : [[H.base.full0, 'image/jpeg']]; if (H.base.worn && H.base.det.seg) { L.push([H.base.det.seg, 'image/png']); if (H.base.det.hair) L.push([H.base.det.hair, 'image/png']); } if (ph) L.push([ph, 'image/jpeg']); for (const p of H.patches) { L.push([p.c, 'image/png']); if (p.hole) L.push([p.hole, 'image/png']); } return L; }
 /* gói bước H lại để ghi; mọi canvas phải nén xong từ trước */
 function pack(H, lay, up, past) {
   const parts = [['file', keep.file]], put = c => { const k = keyOf.get(c); if (!parts.some(p => p[0] === k)) parts.push([k, blobOf.get(c)]); return k; }, one = f => { const M = new Map(); return o => { if (!M.has(o)) M.set(o, f(o)); return M.get(o); }; };
   const fieldIn = f => { if (!isNet(f)) return f; const b = netOf(f), k = keyOf.get(f); if (!parts.some(p => p[0] === k)) parts.push([k, b]); return { fk:k, w:f.w, h:f.h }; };
   // các bước dùng chung ảnh gốc hay mảnh vá thì trỏ vào cùng một mục, mở lại vẫn còn chung
-  const baseIn = one(b => ({ k:b === origin ? null : put(b.full0), big:b.big, faces:b.det.faces.map(f => [f[1][0], f[1][1]]), hands:b.det.hands, ...(b.hd && b.hd.from === origin && !b.hd.patches.length ? { hd:b.hd.amt } : {}) })), setIn = one(L => L.map(p => ({ x:p.x, y:p.y, bg:p.bg, wr:p.wr, c:put(p.c), hole:p.hole ? put(p.hole) : null }))), photoIn = q => { const ph = photos.get(photoOf(q)); return ph ? put(ph) : null; }; let s = H.s;
+  const baseIn = one(b => ({ k:b === origin ? null : put(b.full0), ...(b.worn && b.det.seg ? { seg:put(b.det.seg), hair:b.det.hair ? put(b.det.hair) : null } : {}), big:b.big, faces:b.det.faces.map(f => [f[1][0], f[1][1]]), hands:b.det.hands, ...(b.hd && b.hd.from === origin && !b.hd.patches.length ? { hd:b.hd.amt } : {}) })), setIn = one(L => L.map(p => ({ x:p.x, y:p.y, bg:p.bg, wr:p.wr, c:put(p.c), hole:p.hole ? put(p.hole) : null }))), photoIn = q => { const ph = photos.get(photoOf(q)); return ph ? put(ph) : null; }; let s = H.s;
   if (lay) { const q = JSON.parse(s); q.layers = lay.items; if (lay.items.length) q.layZ = knots(); else delete q.layZ; s = JSON.stringify(q); }
   const b = baseIn(H.base), P = past && { first:past.first, at:past.at, steps:past.steps.map((h, i) => ({ s:lay && i === past.at ? s : h.s, field:fieldIn(h.field), base:baseIn(h.base), patches:setIn(h.patches), photo:photoIn(h.s) })) };
   return [{ ...(up || {}), ...(P ? { past:P } : {}), id:keep.id, name:fileName, s, field:fieldIn(H.field), big:b.big, thumb:keepThumb(), at:Date.now(), faces:b.faces, hands:b.hands, ...(b.hd ? { hd:b.hd } : {}), base:b.k, photo:photoIn(H.s), patches:setIn(H.patches) }, parts];
@@ -1476,6 +1552,7 @@ async function keepNow(now) {
   if (keep.on) { keep.more = true; return; } keep.on = true; const n = ++keep.seq; let miss = null;
   try {
     for (const [c, type] of picsOf(H)) await encoded(c, type);
+    const pre = H.base.worn && history[history.indexOf(H)-1]; if (pre && !now) for (const [c, type] of picsOf(pre)) if (c.width) await encoded(c, type); // ảnh thẻ đã mặc áo: giữ cả bước trước để còn về được áo cũ
     if (id === keep.id && n === keep.seq) { if (await Draft.write(...pack(H, lay, { saved }, pastOf(2, H)), () => n !== keep.seq || id !== keep.id)) kept1(id, n, at, saved); }
   } catch (e) { miss = e; }
   keep.on = false; if (miss && id === keep.id && history.includes(H)) keepFail(miss);
@@ -1531,6 +1608,7 @@ async function reopen(from, up, over) { // over: mở từ Ảnh đã chỉnh, t
     const netMap = new Map(), netOnce = async f => { const k = f && f.fk; if (!k) return f || null; if (!netMap.has(k)) { const v = await netIn(f, blobs); netMap.set(k, v); nets.set(v, blobs[k]); keyOf.set(v, k); } return netMap.get(k); };
     for (const h of P.steps) {
       if (!bases.has(h.base)) { const q = h.base; let nb = origin; if (q.k) { const f = await pic(q.k); nb = { full0:f, src0:toCanvas(f, PREVIEW), big:q.big, mask:null }; nb.det = origin.det.failed ? { faces:[], poses:[], failed:true, ...Detect.analyse(nb.src0, [], null) } : await detect(nb.src0, id); if (id !== shown) return; }
+        if (q.seg && nb.det.faces.length) { nb.det.seg = await pic(q.seg); if (q.hair) nb.det.hair = await pic(q.hair); nb.det.info.people = true; nb.det.info.weak = false; nb.worn = true; }
         if (Array.isArray(q.hands) && !nb.det.hands) nb.det.hands = q.hands; // bàn tay cất sẵn trong bản dở nên khỏi tải lại mô hình
         // nhận diện lại có thể đổi thứ tự mặt: ghép theo chỗ đứng; chưa nhận diện được thì giữ nguyên, tải xong app tự ghép
         const used = new Set(), ids = nb.det.failed ? null : nb.det.faces.map(f => { let b = -1, d = .08; q.faces.forEach((o, i) => { const e = Math.hypot(o[0]-f[1][0], o[1]-f[1][1]); if (!used.has(i) && e < d) { d = e; b = i; } }); used.add(b); return b; }); bases.set(q, { nb, ids }); }
@@ -1550,6 +1628,7 @@ async function reopen(from, up, over) { // over: mở từ Ảnh đã chỉnh, t
   busy = false; seenDraft = ''; $('#draft').hidden = true; B.hidden = true; panel(); syncBar(); settle(); paint(); warm(id);
   if (ok && ui) try { // mục đang mở, chỗ đang phóng to
     if (!(ui.n >= 17)) { if (ui.sub.skin > 0) ui.sub.skin++; for (const i of [2, 1]) { ui.cur['skin/'+(i+1)] = ui.cur['skin/'+i]; delete ui.cur['skin/'+i]; } } // bản 16 chưa có mục Nhăn
+    if (!(ui.n >= 30)) { const q = { 1:2, 2:4 }, i = ui.sub.idphoto; if (i > 0) { ui.sub.idphoto = q[i]; const c = ui.cur['idphoto/1']; delete ui.cur['idphoto/1']; if (c) ui.cur['idphoto/2'] = c; } } // bản 30 thêm Kiểm tra và Áo vào Ảnh thẻ
     for (const k in ui.sub) { const T = TABS.find(t => t.id === k); if (T && ui.sub[k] < (T.subs ? T.subs.length : 1)) sub[k] = ui.sub[k]; } Object.assign(cur, ui.cur); if (GROUPS.includes(ui.group)) group = ui.group; saveSize = ui.size || 0;
     // không cất được bước lúc mở mục thì để mục đóng, vì nút X không còn chỗ để trả về
     const e = ui.entry >= 0 && history[ui.entry+(m.past.first ? 0 : 1)]; if (e && TABS.some(t => t.id === ui.tab)) { openTab(ui.tab); visit = ui.visit; entry0 = e; entry = history.indexOf(e) > hpos ? history[hpos] : e; panel(); } else visit = ui.visit; Object.assign(view, ui.view); layout();
@@ -1580,7 +1659,7 @@ async function park() {
   dropStroke(); pts.clear(); if (pend || live) commit(); setBefore(false); menuOpen(false); hideShare();
   const H = history[hpos], id = keep.id, B = $('#busy'); parked = busy = true; clearTimeout(keep.t); const n = ++keep.seq; B.textContent = 'Đang giữ ảnh của bạn…'; B.hidden = false; panel(); syncBar(); let t;
   try {
-    const ui = JSON.parse(JSON.stringify({ n:17, tab, sub, cur, group, size:saveSize, visit, view }));
+    const ui = JSON.parse(JSON.stringify({ n:30, tab, sub, cur, group, size:saveSize, visit, view }));
     const store = async sure => { const past = pastOf(!sure); for (const h of past.steps) for (const [c, type] of picsOf(h)) await encoded(c, type, sure); return n === keep.seq && await Draft.write(...pack(H, null, { up:Date.now(), ui:{ ...ui, entry:past.entry }, saved:H === kept }, past), () => n !== keep.seq) && Draft.has(id); };
     const put = store(true).catch(e => { console.warn('Giữ ảnh ở dạng nhẹ hơn', e); for (const h of [...history, H]) for (const [c, type] of picsOf(h)) if (type !== 'image/png') { blobOf.delete(c); exact.delete(c); } return store(); });
     if (!await Promise.race([put, new Promise((_, no) => { t = setTimeout(() => no(new Error('slow')), 25000); })])) throw new Error('draft');
@@ -1617,7 +1696,8 @@ async function applyCrop(r, w0, h0, id, tune) {
   const f = r.canvas, nb = { full0:f, src0:toCanvas(f, PREVIEW), big:base.big };
   busy = true; $('#busy').textContent = 'Đang nhận diện…'; $('#busy').hidden = false; panel(); syncBar(); await new Promise(r => setTimeout(r, 60));
   let d = await detect(nb.src0, id); if (id !== shown) { f.width = nb.src0.width = 0; return; }
-  if (d.failed || !d.faces.length) d = mapDet(r.map, w0, h0, f.width, f.height, nb.src0) || d;
+  if (d.failed || !d.faces.length) { const m = mapDet(r.map, w0, h0, f.width, f.height, nb.src0); if (m) { d = m; if (r.alt) { d.seg = r.alt.seg; if (r.alt.hair) d.hair = r.alt.hair; if (r.alt.pose) d.poses = [r.alt.pose]; } } } // đã cân vai mà không nhận diện lại được: dùng mặt nạ đã dời theo vai
+  if (r.seg && d.faces.length) { d.seg = r.seg; if (r.hair) d.hair = r.hair; d.info.people = true; d.info.weak = false; nb.worn = true; } // ảnh thẻ đã mặc áo: viền áo do app vẽ nên biết chính xác, khỏi đoán lại
   const lay = layersNow(), A = knots(); tune();
   // giữ màu, bộ lọc, chỉnh dáng; chỉnh mặt và nắn tay đi theo ảnh; vị trí vùng nét, vùng chân đặt lại theo khung mới
   handFollow(r.map, w0, h0, f.width, f.height, d); follow(r.map, w0, h0, f.width, f.height, d.faces); nb.det = det = d; base = nb; patches = []; busy = false; facePick = -1;
@@ -1759,7 +1839,9 @@ if (window.Find) {
 if ($('#collage0')) $('#collage0').onclick = collageOpen;
 $('#gal0').onclick = $('#galMenu').onclick = galleryOpen; galShow();
 const isImg = f => f.type.startsWith('image/') || /\.(hei[cf]|jpe?g|png|webp)$/i.test(f.name);
-let nextTab = ''; const pickFile = () => { nextTab = ''; $('#file').click(); setTimeout(() => { if (!engine && !opening) try { engine = new Engine(cv); } catch {} }, 300); }; // dựng sẵn bộ vẽ trong lúc chọn ảnh; chưa được thì lúc mở ảnh thử lại và báo
+/* vừa quay lại app: đang có ảnh thì chỉ sửa bộ nhận diện bị hỏng, ở màn hình đầu thì nạp sẵn cho ảnh sắp chọn */
+let wakeT; const wake = () => { clearTimeout(wakeT); if (!document.hidden) wakeT = setTimeout(() => { if (!document.hidden && !busy && !opening && !saving && !parked) Detect.warm(!!src); }, 400); }; document.addEventListener('visibilitychange', wake); addEventListener('pageshow', e => { if (e.persisted) wake(); });
+let nextTab = ''; const pickFile = () => { Detect.warm(false); nextTab = ''; $('#file').click(); setTimeout(() => { if (!engine && !opening) try { engine = new Engine(cv); } catch {} }, 300); }; // dựng sẵn bộ vẽ trong lúc chọn ảnh; chưa được thì lúc mở ảnh thử lại và báo
 $('#open').onclick = $('#open2').onclick = pickFile;
 if ($('#id0')) $('#id0').onclick = () => { pickFile(); nextTab = 'idphoto'; }; // chọn ảnh xong thì vào thẳng Ảnh thẻ
 $('#file').onchange = async e => { const f = e.target.files[0], t = nextTab; nextTab = ''; e.target.value = ''; const n = loadId; cutNot = !!t; try { await openNew(f); } finally { cutNot = false; } if (t && loadId === n+1 && shown === loadId && !busy && !tab && !modal()) openTab(t); };

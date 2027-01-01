@@ -342,7 +342,7 @@ function* chinSteps(face, faces, w, h, gw, gh, seg, hair) {
     if (d > 0) for (const { s, B, F, G, S } of side) { if (S) { const [c, n] = TILT, X = s*x, A = c*X+n*(y+b), t = (-n*X+c*(y+b)-TB[0])/TB[1], k = t|0; if (t >= 0 && k < TB[2]-1) { const f = t-k, r = S.R[k]+(S.R[k+1]-S.R[k])*f, e = A-(S.F[k]+(S.F[k+1]-S.F[k])*f), g = e < 0 ? 1-ease(-e/.42) : 1-ease(e/Math.min(S.G[k], S.G[k+1])); if (Math.abs(r) > .001 && g > .001) { const m = aside*r*g*ease(d/.07)*ease(skin.cloth(...p)/.06); sa -= s*c*m; sz -= n*m; } } if (aside === 1) continue; }
       const n = (y+b-y0)/dy, k = n|0; if (n < 0 || k >= N-1) continue; const f = n-k, r = B[k]+(B[k+1]-B[k])*f, e = s*x-(F[k]+(F[k+1]-F[k])*f), g = e < 0 ? 1-ease(-e/.42) : 1-ease(e/Math.min(G[k], G[k+1])); if (r > .001 && g > .001) a -= (S ? 1-aside : 1)*s*r*g*ease(d/.07)*ease(skin.cloth(...p)/.06); }
     if (Math.abs(a)+b+lb+Math.abs(sa) > 1e-4) { id.push(j*gw+i); mv.push(near*(u[0]*la-v[0]*(b+lb)), near*(u[1]*la-v[1]*(b+lb)), near*u[0]*a, near*u[1]*a, near*(u[0]*sa+v[0]*sz), near*(u[1]*sa+v[1]*sz)); } }
-  return { sx:fw/w, sy:fw/h, id:new Int32Array(id), mv:new Float32Array(mv) };
+  return { sx:fw/w, sy:fw/h, id:new Int32Array(id), mv:new Float32Array(mv), big:Math.max(0, ...side.map(q => q.big)) };
 }
 function* edgeSteps(face, faces, w, h, gw, gh, seg, hair) {
   const { P, u, v, fw } = frame(face, w, h), X = p => p[0]*u[0]+p[1]*u[1], Y = p => p[0]*v[0]+p[1]*v[1];
@@ -475,7 +475,7 @@ function edgeField(faces, states, w, h, seg = null, hair = null, soon = null) {
   // đã kéo nhiều thanh thu hàm thì phần mỡ dưới hàm nhường bớt, để viền không bị dồn gấp
   const J = states.map((s, i) => { if (!(s && s.jowl > 0) || !C[i]) return 0; const q = [0, NE].map(z => EK.reduce((t, k, n) => t+Math.max(0, C[i][z+n])*EDGE[k][3], 0)/.12), m = Math.max(...q); return s.jowl*JOWL[3]*(1-.78*m/Math.sqrt(1+m*m)); });
   // nọng cằm dùng chung chỗ với mỡ dưới hàm và các thanh thu hàm nên cũng nhường bớt
-  const K = states.map((s, i) => { const a = s ? chinMore(s.dchin, faces[i]) : 0; if (!a || !C[i]) return 0; const m = Math.max(...[0, NE].map(z => EK.reduce((t, k, n) => t+Math.max(0, C[i][z+n])*EDGE[k][3], 0)/.12))+Math.max(0, s.jowl || 0)*.4; const e = reach(faces[i], w, h), f = 1-.85*m/Math.sqrt(1+m*m), t = 1-unit((s.dchin-.3)/.7); return [e*a*(1-.6*m/Math.sqrt(1+m*m)), e*a*f, e*f*(a+(1-t*t-a)*ease((Math.abs(turnOf(faces[i], w, h))-.47)/.19))]; }); // số thứ ba: phần dời chéo, mặt quay nhiều thì vào sớm hơn từ giữa thanh kéo
+  const K = states.map((s, i) => { const a = s ? chinMore(s.dchin, faces[i]) : 0; if (!a || !C[i]) return 0; const m = Math.max(...[0, NE].map(z => EK.reduce((t, k, n) => t+Math.max(0, C[i][z+n])*EDGE[k][3], 0)/.12))+Math.max(0, s.jowl || 0)*.4; const e = reach(faces[i], w, h), f = 1-.55*m/Math.sqrt(1+m*m), t = 1-unit((s.dchin-.3)/.7); return [e*a*(1-.35*m/Math.sqrt(1+m*m)), e*a*f, e*f*(a+(1-t*t-a)*ease((Math.abs(turnOf(faces[i], w, h))-.47)/.19))]; }); // số thứ ba: phần dời chéo, mặt quay nhiều thì vào sớm hơn từ giữa thanh kéo
   if (!C.some(c => c.some(Boolean)) && !J.some(Boolean) && !K.some(Boolean)) return null;
   // lưới vừa đủ mịn cho khuôn mặt nhỏ nhất (khoảng 100 ô ngang mặt), ảnh cận mặt thì thưa hơn cho nhẹ máy
   const [gw, gh] = gridOf(faces, w, h), key = gw+'x'+gh+':'+C.join('|')+':'+J.join('|')+(K.some(Boolean) ? ':'+K.join('|') : ''); // không đổi gì thì trả lại đúng trường cũ
@@ -1253,5 +1253,22 @@ function buildMakeup(faces, states, w, h, from) {
   });
   const neck = buildNeck(faces, states, w, h, from); return [tint, mu, neck, ...(neck.fill ? [neck.fill] : [])];
 }
-window.Shape = { BOX:true, seeNose, glassesOf, EK:EK.filter(k => k !== 'chinSharp'), edgeField, distField, distSoon, facing, faceOps, headOps, bodyOps, stretch, buildMasks, buildMakeup, BROW_TONE, LENS_TONE, SHADOW_TONE, eyeSeen, neckFill, prime, wallFill, wallStop:() => { wallStop(); crewStop(); }, get doneN() { return doneN; }, get wallHere() { return wallHere; }, buildContour, CONTOUR, CT_KEYS, frame, dist, mid, mk, LIP_OUT, LIP_IN, OVAL };
+/* mặt này có nọng cằm không, 0 tới 1: đo da dưới cằm theo từng khoảng cách tới viền hàm. Cổ thường thì tối ngay sát hàm rồi sáng dần;
+   có nọng thì còn một mảng sáng bằng da mặt nằm dưới viền, hết mảng đó mới tối. Cộng thêm phần viền nọng nhô ra hai bên */
+function doubleChin(face, faces, w, h, { img, seg, hair }) {
+  const { P, v, u, fw } = frame(face, w, h); if (Math.abs(turnOf(face, w, h)) > .6) return 0; const W = img.width, H = img.height, kx = W/w, ky = H/h;
+  const C = P[152], x0 = Math.max(0, Math.floor((C[0]-fw*.55)*kx)), y0 = Math.max(0, Math.floor((C[1]-fw*.55)*ky)), n = Math.min(W, Math.ceil((C[0]+fw*.55)*kx))-x0, m = Math.min(H, Math.ceil((C[1]+fw*.55)*ky))-y0; if (n < 24 || m < 24) return 0;
+  const grab = c => { const t = mk(n, m), x = t.getContext('2d', { willReadFrequently:true }); x.drawImage(c, x0*c.width/W, y0*c.height/H, n*c.width/W, m*c.height/H, 0, 0, n, m); const d = x.getImageData(0, 0, n, m).data; t.width = 0; return d; }, I = grab(img), S = seg && grab(seg), T = hair && grab(hair);
+  const N = 40, d0 = -.12, dd = .0115, rows = Array.from({ length:N }, () => []), L = (px, py) => { const a = Math.round(px*kx)-x0, b = Math.round(py*ky)-y0; if (a < 0 || b < 0 || a >= n || b >= m) return null; const i = (b*n+a)*4; if (S && S[i] < 150 || T && T[i] > 70) return null; return Math.log((.299*I[i]+.587*I[i+1]+.114*I[i+2]+6)/261); };
+  // tia xuôi theo cổ từ giữa cằm ra hai bên; mỗi tia trừ độ sáng của chính nó trên viền hàm để đèn lệch một bên không tính
+  const J = JAW.slice(3, 10).map(i => P[i]); let ok = 0; for (let j = 0; j < J.length-1; j++) for (const t of [0, .5]) { const p = mid(J[j], J[j+1], t), c = mid(C, mid(P[234], P[454]), .5), e = sub(p, c), l = len(e) || 1, q = [e[0]/l*.45+v[0]*.55, e[1]/l*.45+v[1]*.55], z = len(q), V = []; for (let k = 0; k < N; k++) { const f = (d0+k*dd)*fw; V.push(L(p[0]+q[0]/z*f, p[1]+q[1]/z*f)); }
+    const top = V.slice(0, 8).filter(x => x != null).sort((a, b) => a-b); if (top.length < 5) continue; ok++; const r = top[top.length>>1]; V.forEach((x, k) => { if (x != null) rows[k].push(x-r); }); }
+  let fold = 0; if (ok >= 6) { const R = rows.map(r => r.length >= ok*.5 ? r.sort((a, b) => a-b)[r.length>>1] : null), M = R.map((_, k) => { let a = 0, c = 0; for (let j = Math.max(0, k-1); j <= Math.min(N-1, k+1); j++) if (R[j] != null) { a += R[j]; c++; } return c ? a/c : null; }), i0 = Math.round((.012-d0)/dd);
+    // đỉnh sáng của mảng nọng, rồi nếp tối ngay dưới nó; qua nếp mà sáng lại thì càng chắc. Nếp phải cách viền hàm một đoạn, sát quá chỉ là bóng cằm bình thường
+    let top = -9; for (let k = i0; k < N; k++) { if (M[k] == null) continue; if (M[k] > top) { top = M[k]; continue; } if (top < -.14) continue; let low = M[k], back = -9; for (let j = k; j < Math.min(N, k+12); j++) if (M[j] != null) { low = Math.min(low, M[j]); } for (let j = k+4; j < N; j++) if (M[j] != null) back = Math.max(back, M[j]);
+      if (top-M[k] < .5*(top-low)) continue; const d = d0+k*dd; fold = Math.max(fold, ease((top-low-.085)/.1)*ease((d-.055)/.05)*(.55+.45*ease((back-low-.05)/.1))); } }
+  let side = 0; if (seg) { const B = chinBasis(face, faces, w, h, ...gridOf(faces, w, h), seg, hair); side = B ? ease((B.big-.045)/.04) : 0; }
+  return Math.min(1, Math.max(.75*fold, .55*side)+.45*Math.min(fold, side));
+}
+window.Shape = { BOX:true, doubleChin, seeNose, glassesOf, EK:EK.filter(k => k !== 'chinSharp'), edgeField, distField, distSoon, facing, faceOps, headOps, bodyOps, stretch, buildMasks, buildMakeup, BROW_TONE, LENS_TONE, SHADOW_TONE, eyeSeen, neckFill, prime, wallFill, wallStop:() => { wallStop(); crewStop(); }, get doneN() { return doneN; }, get wallHere() { return wallHere; }, buildContour, CONTOUR, CT_KEYS, frame, dist, mid, mk, LIP_OUT, LIP_IN, OVAL };
 })();
