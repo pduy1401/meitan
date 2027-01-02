@@ -795,7 +795,7 @@ function healSeg() {
   if (!det.info.people || !det.faces.length) return false; if (Detect.sees(det.seg, det.faces)) { if (det.necked || base.worn) return false; det.necked = true; try { if (Detect.mendNeck(base.src0, det)) { Detect.keep(det); return true; } } catch (e) { console.warn(e); } return false; } const s = det.spare; let c = null;
   try { if (s && s.seg) { c = Detect.redo(s.seg); if (Detect.sees(c, det.faces)) { det.seg = c; det.hair = s.hair ? Detect.redo(s.hair) : null; det.healed = 'H'; return true; } } } catch (e) { console.warn(e); }
   try { c = Detect.guess(base.src0, det.faces, det.poses); } catch (e) { console.warn(e); c = null; }
-  if (c && Detect.sees(c, det.faces)) { det.seg = c; det.hair = null; det.info.weak = true; det.healed = 'D'; } else { det.info.people = false; det.healed = 'N'; } return true;
+  if (c && Detect.sees(c, det.faces)) { det.seg = c; det.hair = null; det.info.weak = true; det.healed = 'D'; try { if (Detect.mendEdge(base.src0, det)) Detect.keep(det); } catch (e) { console.warn(e); } } else { det.info.people = false; det.healed = 'N'; } return true;
 }
 /* gọi lúc sắp kéo thanh và lúc quay lại app: có hỏng thì dựng lại cả mặt nạ lẫn khoảng cách tới người */
 function healMask() {

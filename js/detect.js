@@ -266,7 +266,7 @@ function under(seg, f, W, H, ch, t0, t1) {
 }
 /* bộ tách người bỏ sót cổ, hoặc xếp da cổ vào quần áo: khoá nền sẽ giữ yên cả vùng dưới cằm, kéo Nọng cằm hay Mỡ dưới hàm mà hình đứng im.
    Lấy phần cổ từ bản đoán theo mốc mặt và màu da đắp vào. Trả về true nếu có sửa */
-function mendNeck(src, d) {
+function neckIn(src, d) {
   const { seg, faces, poses } = d; if (!seg || !d.info.people || !faces.length) return false; const W = src.width, H = src.height, w = seg.width, h = seg.height, big = Math.max(...faces.map(f => Shape.frame(f, W, H).fw));
   const need = faces.map(f => { if (Shape.frame(f, W, H).fw < big*.4) return 0; const a = under(seg, f, W, H, 1, .06, .34); if (a === null) return 0; if (a < .45) return 2; const b = under(seg, f, W, H, 0, .04, .18); return b !== null && b < .25 ? 1 : 0; }); if (!need.some(Boolean)) return false;
   const g = guess(src, faces, poses); if (!g) return false; const c = Shape.mk(w, h), x = c.getContext('2d', { willReadFrequently:true }); x.drawImage(seg, 0, 0); const I = x.getImageData(0, 0, w, h), D = I.data, t = Shape.mk(w, h), y = t.getContext('2d', { willReadFrequently:true }); y.imageSmoothingQuality = 'high'; y.drawImage(g, 0, 0, w, h); const G = y.getImageData(0, 0, w, h).data; let any = false; const e = q => (q = Math.max(0, Math.min(1, q)), q*q*(3-2*q));
@@ -274,6 +274,51 @@ function mendNeck(src, d) {
     const a = f[152][0]*W, b = f[152][1]*H, X = a-f[10][0]*W, Y = b-f[10][1]*H, l = X*X+Y*Y; for (let j = 0, k = 0; j < h; j++) for (let i = 0; i < w; i++, k += 4) { const p = (i+.5)/w*W-a, q = (j+.5)/h*H-b, u = (p*X+q*Y)/l, s = Math.abs(q*X-p*Y)/l; if (u < -.45 || u > .7 || s > .55) continue; const z = e((u+.45)/.12)*e((.7-u)/.15)*e((.55-s)/.1); D[k] = Math.max(D[k], G[k]*z); for (const c of [1, 2]) D[k+c] = Math.max(D[k+c], G[k]*z); if (need[n] > 1) { D[k+1] = Math.max(D[k+1], G[k+1]*z); D[k+2] = Math.max(D[k+2], G[k+2]*z); } } });
   g.width = t.width = 0; if (!any) return false; x.putImageData(I, 0, 0); d.seg = c; d.info.neck = 'C'; return true;
 }
+/* mặt nạ thô nên ranh giới da cổ với cổ áo hay lem: chỗ áo bị tính là da thì bị kéo theo, mép áo gợn rách; chỗ da bị tính là áo thì sót lại thành đốm tối.
+   Quanh ranh giới đó thì xét lại từng điểm theo màu thật: bóng chỉ làm da tối đi chứ vẫn ấm màu, còn vải thì khác sắc. Vải gần giống màu da thì không phân biệt được, để nguyên. Trả về true nếu có sửa */
+function mendEdge(src, d) {
+  const { seg, hair, faces } = d; if (!seg || !d.info.people || !faces.length) return false; const W = src.width, H = src.height, w = seg.width, h = seg.height; if (w < 32 || h < 32) return false;
+  const big = Math.max(...faces.map(f => Shape.frame(f, W, H).fw)), e = q => (q = Math.max(0, Math.min(1, q)), q*q*(3-2*q)), mid = a => Float64Array.from(a).sort()[a.length >> 1]; let I = null, D, hr = null, any = false;
+  for (const f of faces) { const { P, u, v, fw } = Shape.frame(f, W, H); if (fw < big*.4) continue; const c = P[152], Q = Shape.OVAL.map(i => P[i]);
+    // vùng xét: từ ngang dái tai xuống dưới cằm chừng nửa bề ngang mặt
+    const R = [[-.75, -.6], [.75, -.6], [-.75, .75], [.75, .75]].map(([a, b]) => [c[0]+(u[0]*a+v[0]*b)*fw, c[1]+(u[1]*a+v[1]*b)*fw]), lo = (k, n, N) => Math.max(0, Math.floor(Math.min(...R.map(p => p[k]))/N*n)), hi = (k, n, N) => Math.min(n, Math.ceil(Math.max(...R.map(p => p[k]))/N*n)), x0 = lo(0, w, W), y0 = lo(1, h, H), n = hi(0, w, W)-x0, m = hi(1, h, H)-y0, M = n*m; if (n < 12 || m < 12) continue;
+    if (!I) { I = seg.getContext('2d').getImageData(0, 0, w, h); D = I.data; if (hair && hair.width === w && hair.height === h) hr = hair.getContext('2d').getImageData(0, 0, w, h).data; }
+    const t = Shape.mk(n, m), y = t.getContext('2d', { willReadFrequently:true }); y.imageSmoothingQuality = 'high'; y.drawImage(src, x0/w*W, y0/h*H, n/w*W, m/h*H, 0, 0, n, m); const px = y.getImageData(0, 0, n, m).data; t.width = 0;
+    const inn = new Uint8Array(M), at = i => ((y0+(i/n|0))*w+x0+i%n)*4, A = new Float32Array(M), B = new Float32Array(M), L = new Float32Array(M), cell = fw/(W/w), pad = Math.max(1, cell*.012), skin = [], cloth = [];
+    for (let i = 0; i < M; i++) { const a = Math.log(px[i*4]+6), b = Math.log(px[i*4+1]+6), g = Math.log(px[i*4+2]+6); A[i] = a-b; B[i] = b-g; L[i] = b; }
+    // trong khuôn mặt: chắc chắn là da, lấy luôn làm mẫu màu (nửa dưới mặt, bỏ môi)
+    for (let i = 0; i < M; i++) { let on = false; const X = (x0+i%n+.5)/w*W, Y = (y0+(i/n|0)+.5)/h*H; for (let a = 0, b = Q.length-1; a < Q.length; b = a++) { const p = Q[a], q = Q[b]; if (p[1] > Y !== q[1] > Y && X < (q[0]-p[0])*(Y-p[1])/(q[1]-p[1])+p[0]) on = !on; } if (on) { inn[i] = 1; const s = Math.abs((X-c[0])*u[0]+(Y-c[1])*u[1])/fw; if (s > .16 && !(hr && hr[at(i)] > 60)) skin.push(i); } }
+    if (skin.length < 30) continue; const sa = mid(skin.map(i => A[i])), sb = mid(skin.map(i => B[i])), sl = mid(skin.map(i => L[i]));
+    const isC = k => D[k+1] > 128 && D[k] < 100 && !(hr && hr[k] > 60), isS = k => D[k] > 150; for (let i = 0; i < M; i++) if (!inn[i] && isC(at(i)) && L[i] > sl-1.1) cloth.push(i);
+    // quanh ranh giới da/áo trong mặt nạ: gần cả hai phía
+    const reach = Math.max(2, cell*.085), far = on => { const q = new Float32Array(M).fill(1e6); for (let i = 0; i < M; i++) { const x = i%n; let a = on(i) ? 0 : 1e6; if (x) a = Math.min(a, q[i-1]+1); if (i >= n) { a = Math.min(a, q[i-n]+1); if (x) a = Math.min(a, q[i-n-1]+1.414); if (x < n-1) a = Math.min(a, q[i-n+1]+1.414); } q[i] = a; } for (let i = M-1; i >= 0; i--) { const x = i%n; let a = q[i]; if (x < n-1) a = Math.min(a, q[i+1]+1); if (i < M-n) { a = Math.min(a, q[i+n]+1); if (x) a = Math.min(a, q[i+n-1]+1.414); if (x < n-1) a = Math.min(a, q[i+n+1]+1.414); } q[i] = a; } return q; };
+    if (cloth.length < 20) continue; const dS = far(i => inn[i] || isS(at(i)));
+    // bản đoán theo mốc mặt hay coi ve áo cạnh cổ là nền, áo ở đó bị kéo rách: lan từ phần áo đã biết sang chỗ liền kề cùng màu, chỉ trong dải hẹp sát cổ
+    if (d.info.weak || d.info.neck) { const down = j => (((x0+j%n+.5)/w*W-c[0])*v[0]+((y0+(j/n|0)+.5)/h*H-c[1])*v[1])/fw, S = cloth.filter(i => dS[i] < cell*.2 && down(i) > .04), ra = new Float32Array(M), rb = new Float32Array(M), rl = new Float32Array(M), on = new Uint8Array(M); for (const i of S) { on[i] = 1; ra[i] = A[i]; rb[i] = B[i]; rl[i] = L[i]; }
+      for (let z = 0; z < S.length; z++) { const i = S[z], x = i%n; for (const [j, ok] of [[i-1, x > 0], [i+1, x < n-1], [i-n, i >= n], [i+n, i < M-n]]) { if (!ok || on[j] || inn[j] || dS[j] > cell*.11 || down(j) < -.3) continue; const k = at(j); if (D[k] > 100 || hr && hr[k] > 60 || Math.hypot(A[j]-ra[i], B[j]-rb[i]) > .09 || Math.abs(L[j]-rl[i]) > .22 || Math.hypot(A[j]-sa, B[j]-sb) < .14) continue;
+        on[j] = 1; ra[j] = ra[i]*.96+A[j]*.04; rb[j] = rb[i]*.96+B[j]*.04; rl[j] = rl[i]*.92+L[j]*.08; S.push(j); if (D[k+1] < 200) { D[k] = 0; D[k+1] = D[k+2] = 255; cloth.push(j); any = true; const o = at(i); D[o+1] = D[o+2] = 255; } } } }
+    const dC = far(i => !inn[i] && isC(at(i))), near = cloth.filter(i => dS[i] > 1.5 && dS[i] < reach*2.2); if (near.length < 12) continue;
+    // màu vải lấy tại chỗ: mỗi đoạn mép áo một màu (ve trắng, cà vạt đỏ)
+    const G = Math.max(4, Math.round(cell*.12)), gn = Math.ceil(n/G), gm = Math.ceil(m/G), bag = Array.from({ length:gn*gm }, () => []); for (const i of near) bag[(i/n/G|0)*gn+(i%n/G|0)].push(i);
+    const tone = bag.map((_, j) => { const a = [], X = j%gn, Y = j/gn|0; for (let q = -1; q < 2; q++) for (let p = -1; p < 2; p++) if (X+p >= 0 && X+p < gn && Y+q >= 0 && Y+q < gm) a.push(...bag[(Y+q)*gn+X+p]); if (a.length < 6) return null; const k = a.filter(i => Math.hypot(A[i]-sa, B[i]-sb) > .16); if (k.length < a.length*.45) return null; return [mid(k.map(i => A[i])), mid(k.map(i => B[i])), mid(k.map(i => L[i]))]; });
+    const val = new Float32Array(M).fill(-1); let hit = 0;
+    for (let i = 0; i < M; i++) { const k = at(i); if (inn[i] ? D[k] > 200 : dS[i] > reach || dC[i] > reach) continue; if (D[k+1] < 100 || hr && hr[k] > 90) continue; const q = tone[(i/n/G|0)*gn+(i%n/G|0)]; if (!q) continue;
+      // đứng đâu trên đường từ màu vải tới màu da; lệch hẳn khỏi đường đó thì là thứ khác, để nguyên
+      const a = sa-q[0], b = sb-q[1], l = a*a+b*b, p = ((A[i]-q[0])*a+(B[i]-q[1])*b)/l, o = Math.abs((A[i]-q[0])*b-(B[i]-q[1])*a)/Math.sqrt(l), dark = Math.max(0, sl-L[i]); if (o > .16+.14*dark) continue;
+      // tối gần như đen thì sắc màu không còn tin được: khe tối giữa cổ và áo, tính là da
+      let s = e((p-.3)/.35); if (q[2] > sl-.9) s = Math.max(s, e((q[2]-L[i]-1.15)/.4)); if (inn[i] && s*255 < D[k]) continue; val[i] = s; hit++; }
+    if (hit < 8) continue;
+    // bỏ đốm lẻ: lấy trung bình có trọng số quanh đó
+    for (let i = 0; i < M; i++) { if (val[i] < 0) continue; let a = 0, z = 0; const X = i%n, Y = i/n|0; for (let q = -1; q < 2; q++) for (let p = -1; p < 2; p++) { const x = X+p, y = Y+q; if (x < 0 || y < 0 || x >= n || y >= m) continue; const j = y*n+x, g = (p ? 1 : 2)*(q ? 1 : 2); a += g*(inn[j] ? 1 : val[j] >= 0 ? val[j] : D[at(j)]/255); z += g; }
+      const k = at(i), s = val[i]*.5+a/z*.5, edge = inn[i] ? 1 : e(Math.min(1, (reach-Math.max(dS[i], dC[i]))/(reach*.25))); D[k] += (s*255-D[k])*edge; if (s > .5) D[k+1] = Math.max(D[k+1], D[k]); any = true; }
+    // vụn vải lọt trong da (và ngược lại) nhỏ hơn cúc áo: xoá, kẻo viền hàm bị lõm ở đó
+    for (const [hole, to] of [[k => D[k] < 205, 255], [k => D[k] > 50, 0]]) { const seen = new Uint8Array(M), most = cell*cell*.003; for (let i = 0; i < M; i++) { const on = j => !seen[j] && D[at(j)+1] > 100 && !(hr && hr[at(j)] > 60) && hole(at(j)); if (!on(i)) continue; const S = [i]; let edge = false, ca = 0, cb = 0; seen[i] = 1;
+      for (let z = 0; z < S.length; z++) { const j = S[z], X = j%n, Y = j/n|0; ca += A[j]; cb += B[j]; if (!X || !Y || X === n-1 || Y === m-1) { edge = true; continue; } for (const q of [j-1, j+1, j-n, j+n]) { if (D[at(q)+1] <= 100) edge = true; else if (on(q)) { seen[q] = 1; S.push(q); } } }
+      if (!edge && to && S.length < most*14 && Math.hypot(ca/S.length-sa, cb/S.length-sb) < .15) for (const j of S) D[at(j)] = 255;
+      else if (!edge && S.length <= most && S.some(j => val[j] >= 0 || dS[j] < reach && dC[j] < reach)) for (const j of S) D[at(j)] = to; } } }
+  if (!any) return false; const c = Shape.mk(w, h); c.getContext('2d', { willReadFrequently:true }).putImageData(I, 0, 0); d.seg = c; return true;
+}
+const mendNeck = (src, d) => { const a = neckIn(src, d), b = mendEdge(src, d); return a || b; };
 /* bộ tách nền bỏ sót: ngay dưới cằm gần như không có người. Ảnh cắt sát cằm thì không xét */
 function thin(seg, faces, W, H) {
   const w = seg.width, h = seg.height, d = seg.getContext('2d').getImageData(0, 0, w, h).data;
@@ -320,5 +365,5 @@ function analyse(src, faces, seg) {
   if (faces.length) { const m = i => faces.reduce((t, f) => t+avg(f, i), 0)/faces.length, big = Math.max(...faces.map(f => Shape.frame(f, W, H).fw))/W; flash = [m(0), m(1), Math.min(1.6, Math.max(.6, big*4.5))]; }
   return { seg: seg || blank, info: { flash, skinRef: sd || [.85, .68, .58], lipMean: lips.length ? lips[lips.length>>1] : .45, mean, rough: rn ? rough/rn : .03 } };
 }
-window.Detect = { guess, touched, sees, redo, keep, mendNeck, get cpu() { return cpu; }, warm, loadHand, hands, get loaded() { return ok; }, get ever() { return ever; }, get pending() { return !!ready && !ok; }, get step() { return step(); }, get saved() { return Promise.all(saved); }, load, free, run: safeRun, analyse, hairOf };
+window.Detect = { guess, touched, sees, redo, keep, mendNeck, mendEdge, get cpu() { return cpu; }, warm, loadHand, hands, get loaded() { return ok; }, get ever() { return ever; }, get pending() { return !!ready && !ok; }, get step() { return step(); }, get saved() { return Promise.all(saved); }, load, free, run: safeRun, analyse, hairOf };
 })();
