@@ -1976,7 +1976,7 @@ function shiftOf(k = 'dchin') {
   if (!src || !S || busy || opening || working || live || before || !seenFaces().length) return -1; const was = S, n = 160, h = Math.max(1, Math.round(n*cv.height/cv.width)), snap = v => { S = { ...was, faces:was.faces.map(f => ({ ...f, [k]:v })) }; settle(); paint(); const c = Shape.mk(n, h), x = c.getContext('2d', { willReadFrequently:true }); x.drawImage(cv, 0, 0, n, h); const d = x.getImageData(0, 0, n, h).data; c.width = 0; return d; };
   try { const a = snap(0), b = snap(1); let m = 0; for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i]-b[i])+Math.abs(a[i+1]-b[i+1])+Math.abs(a[i+2]-b[i+2]) > 18) m++; return m/Math.max(...seenFaces().map(f => Shape.frame(f, n, h).fw))**2*100; } catch (e) { console.warn(e); return -1; } finally { S = was; settle(); paint(); }
 }
-const probe = () => { const v = shiftOf(); return (det.healed || (det.info.people ? 'G' : 'K'))+(det.info.neck || '')+(v < 0 ? 'E' : Math.round(v)); };
+const probe = () => { const v = shiftOf(); return (det.healed || (det.info.people ? 'G' : 'K'))+(det.info.neck || '')+(det.info.patch ? 'P' : '')+(v < 0 ? 'E' : Math.round(v)); };
 /* lưới cuối: kéo Nọng cằm hay Mỡ dưới hàm xong mà đo thấy hình gần như đứng im thì mặt nạ người hỏng kiểu chưa biết: bỏ khoá nền rồi đo lại, có khá hơn mới giữ. Mỗi ảnh thử một lần */
 function unstick(k) {
   if ((k !== 'dchin' && k !== 'jowl') || det.tried || !det.info.people || base.worn || !S.faces.some(f => f[k] > .4)) return; const D = det; setTimeout(() => {

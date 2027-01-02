@@ -124,16 +124,18 @@ async function run(src) {
   // mặt nạ da = da mặt + da người
   let seg = null, hair = null, people = false, raw = true; const split = async pic => { const res = await D.seg.segment(pic), ms = res.confidenceMasks; seg = hair = null; people = false; flat = true;
   if (ms && ms.length >= 4) {
-    const bg = ms[0].getAsFloat32Array(), a = ms[2].getAsFloat32Array(), b = ms[3].getAsFloat32Array(), w = ms[2].width, h = ms[2].height, c = Shape.mk(w, h), x = c.getContext('2d'), d = x.createImageData(w, h);
-    { let lo = 2, hi = -1; for (let i = 0; i < bg.length; i += 7) { const q = bg[i]; if (q < lo) lo = q; if (q > hi) hi = q; } flat = !(hi-lo > .2); } // cả tấm một mức: bộ tách hỏng chứ không phải ảnh không có người
+    let bg = ms[0].getAsFloat32Array(), a = ms[2].getAsFloat32Array(), b = ms[3].getAsFloat32Array(), up = null; const w = ms[2].width, h = ms[2].height, c = Shape.mk(w, h), x = c.getContext('2d'), d = x.createImageData(w, h);
+    { let lo = 2, hi = -1; for (let i = 0; i < bg.length; i += 7) { const q = bg[i]; if (q < lo) lo = q; if (q > hi) hi = q; } flat = !(hi-lo > .2);
+      // bản nhạt: không chỗ nào chắc là người, mọi lớp dồn về giữa. Kéo giãn lại, không thì áo bị coi là da hoặc nền rồi bị kéo theo
+      if (!flat && lo > .12 && hi-lo < .8) { const k = 1/(hi-lo); up = t => Float32Array.from(t, v => Math.max(0, Math.min(1, (v-lo)*k))); bg = up(bg); a = up(a); b = up(b); } } // cả tấm một mức: bộ tách hỏng chứ không phải ảnh không có người
     for (let i = 0; i < a.length; i++) { d.data[i*4] = Math.min(1, a[i]+b[i])*255; d.data[i*4+1] = d.data[i*4+2] = (1-bg[i])*255; d.data[i*4+3] = 255; }
     x.putImageData(d, 0, 0);
     const small = faces.length && Math.max(...faces.map(f => Shape.frame(f, W, H).fw)) < .16*Math.max(W, H), s = Math.min(1, (small ? 512 : 256)/Math.max(w, h)); // mặt nhỏ (ảnh toàn thân) cần viền người mịn hơn
     seg = Shape.mk(w*s, h*s); seg.getContext('2d').drawImage(c, 0, 0, seg.width, seg.height);
     // tóc giữ ở một ảnh riêng, cùng cỡ, mép mềm
-    { const t = ms[1].getAsFloat32Array(); for (let i = 0; i < t.length; i++) d.data[i*4] = d.data[i*4+1] = d.data[i*4+2] = Math.min(1, t[i])*255; x.putImageData(d, 0, 0); hair = Shape.mk(seg.width, seg.height); hair.getContext('2d').drawImage(c, 0, 0, hair.width, hair.height); }
+    { let t = ms[1].getAsFloat32Array(); if (up) t = up(t); for (let i = 0; i < t.length; i++) d.data[i*4] = d.data[i*4+1] = d.data[i*4+2] = Math.min(1, t[i])*255; x.putImageData(d, 0, 0); hair = Shape.mk(seg.width, seg.height); hair.getContext('2d').drawImage(c, 0, 0, hair.width, hair.height); }
     // đồ đội đầu, và cả búi tóc nhiều khi, bị xếp vào nhóm "khác" (ms[5]): kênh G của ảnh phụ
-    const top = Shape.mk(seg.width, seg.height); { const t = ms[1].getAsFloat32Array(), u = ms[5] ? ms[5].getAsFloat32Array() : t; for (let i = 0; i < t.length; i++) { d.data[i*4] = Math.min(1, t[i])*255; d.data[i*4+1] = Math.min(1, u[i]+t[i])*255; } x.putImageData(d, 0, 0); top.getContext('2d').drawImage(c, 0, 0, top.width, top.height); }
+    const top = Shape.mk(seg.width, seg.height); { let t = ms[1].getAsFloat32Array(), u = ms[5] ? ms[5].getAsFloat32Array() : t; if (up) { t = up(t); u = up(u); } for (let i = 0; i < t.length; i++) { d.data[i*4] = Math.min(1, t[i])*255; d.data[i*4+1] = Math.min(1, u[i]+t[i])*255; } x.putImageData(d, 0, 0); top.getContext('2d').drawImage(c, 0, 0, top.width, top.height); }
     raw = sees(seg, faces) || faces.some(f => under(seg, f, W, H, 1, .1, .45) > .45); // xét trước khi keepPeople tô kín lòng khuôn mặt, không thì bản hỏng cũng trông như đúng
     const found = keepPeople(seg, faces, poses, top); top.width = 0;
     { const q = seg.getContext('2d').getImageData(0, 0, seg.width, seg.height).data; let m = 0; for (let i = 1; i < q.length; i += 4) if (q[i] > 128) m++; people = found && m > q.length/4*.004; }
@@ -152,10 +154,10 @@ async function run(src) {
   if (!people && some && window.Lite) try { const g = await touched(src, faces, poses); if (g) { seg = g; hair = null; people = true; way = 6; } } catch (e) { console.warn(e); }
   if (!people && some) { const g = guess(src, faces, poses); if (g) { seg = g; hair = null; people = true; way = 9; } } if (!people && hurt && !some) throw hurt;
   // có vùng người mà hụt cả mặt lẫn cổ: đắp thêm bản đoán theo mốc mặt vào, nhanh hơn hẳn dựng lại bộ tách
-  if (people && !raw) { const g = guess(src, faces, poses); if (g) { const x = seg.getContext('2d'); x.save(); x.globalCompositeOperation = 'lighten'; x.imageSmoothingQuality = 'high'; x.drawImage(g, 0, 0, seg.width, seg.height); x.restore(); g.width = 0; } }
+  let patch = way === 6 || way === 9; if (people && !raw) { const g = guess(src, faces, poses); if (g) { patch = true; const x = seg.getContext('2d'); x.save(); x.globalCompositeOperation = 'lighten'; x.imageSmoothingQuality = 'high'; x.drawImage(g, 0, 0, seg.width, seg.height); x.restore(); g.width = 0; } }
   im.width = sq.width = 0; // trả bộ nhớ canvas ngay, không đợi trình duyệt dọn
   const more = analyse(src, faces, seg), feet = poses.flatMap(p => [p[27], p[28]].filter(k => k[2] > .5 && k[1] < 1));
-  more.info.people = people; more.info.way = way; more.info.why = way ? way+(D.seg.lite ? 'L' : 'M')+(hurt ? 'x' : flat ? '0' : '') : ''; more.info.weak = people && (way === 9 || thin(seg, faces, W, H)); more.info.focus = faces.length ? [more.info.flash[0], Math.min(.6, more.info.flash[1]+.2)] : [.5, .5]; more.info.ground = feet.length ? Math.min(1, Math.max(...feet.map(k => k[1]))+.02) : 0;
+  more.info.people = people; more.info.patch = patch; more.info.way = way; more.info.why = way ? way+(D.seg.lite ? 'L' : 'M')+(hurt ? 'x' : flat ? '0' : '') : ''; more.info.weak = people && (way === 9 || thin(seg, faces, W, H)); more.info.focus = faces.length ? [more.info.flash[0], Math.min(.6, more.info.flash[1]+.2)] : [.5, .5]; more.info.ground = feet.length ? Math.min(1, Math.max(...feet.map(k => k[1]))+.02) : 0;
   return keep({ faces, poses, ...more, ...hairOf(src, hair, more.info, faces) }, src);
 }
 
@@ -293,10 +295,21 @@ function mendEdge(src, d) {
     // quanh ranh giới da/áo trong mặt nạ: gần cả hai phía
     const reach = Math.max(2, cell*.085), far = on => { const q = new Float32Array(M).fill(1e6); for (let i = 0; i < M; i++) { const x = i%n; let a = on(i) ? 0 : 1e6; if (x) a = Math.min(a, q[i-1]+1); if (i >= n) { a = Math.min(a, q[i-n]+1); if (x) a = Math.min(a, q[i-n-1]+1.414); if (x < n-1) a = Math.min(a, q[i-n+1]+1.414); } q[i] = a; } for (let i = M-1; i >= 0; i--) { const x = i%n; let a = q[i]; if (x < n-1) a = Math.min(a, q[i+1]+1); if (i < M-n) { a = Math.min(a, q[i+n]+1); if (x) a = Math.min(a, q[i+n-1]+1.414); if (x < n-1) a = Math.min(a, q[i+n+1]+1.414); } q[i] = a; } return q; };
     if (cloth.length < 20) continue; const dS = far(i => inn[i] || isS(at(i)));
-    // bản đoán theo mốc mặt hay coi ve áo cạnh cổ là nền, áo ở đó bị kéo rách: lan từ phần áo đã biết sang chỗ liền kề cùng màu, chỉ trong dải hẹp sát cổ
-    if (d.info.weak || d.info.neck) { const down = j => (((x0+j%n+.5)/w*W-c[0])*v[0]+((y0+(j/n|0)+.5)/h*H-c[1])*v[1])/fw, S = cloth.filter(i => dS[i] < cell*.2 && down(i) > .04), ra = new Float32Array(M), rb = new Float32Array(M), rl = new Float32Array(M), on = new Uint8Array(M); for (const i of S) { on[i] = 1; ra[i] = A[i]; rb[i] = B[i]; rl[i] = L[i]; }
-      for (let z = 0; z < S.length; z++) { const i = S[z], x = i%n; for (const [j, ok] of [[i-1, x > 0], [i+1, x < n-1], [i-n, i >= n], [i+n, i < M-n]]) { if (!ok || on[j] || inn[j] || dS[j] > cell*.11 || down(j) < -.3) continue; const k = at(j); if (D[k] > 100 || hr && hr[k] > 60 || Math.hypot(A[j]-ra[i], B[j]-rb[i]) > .09 || Math.abs(L[j]-rl[i]) > .22 || Math.hypot(A[j]-sa, B[j]-sb) < .14) continue;
-        on[j] = 1; ra[j] = ra[i]*.96+A[j]*.04; rb[j] = rb[i]*.96+B[j]*.04; rl[j] = rl[i]*.92+L[j]*.08; S.push(j); if (D[k+1] < 200) { D[k] = 0; D[k+1] = D[k+2] = 255; cloth.push(j); any = true; const o = at(i); D[o+1] = D[o+2] = 255; } } } }
+    // bản đoán theo mốc mặt hay coi ve áo cạnh cổ là nền, áo ở đó bị kéo rách. So màu từng chỗ với áo đã biết và với nền phía trên, mỗi bên mặt một bảng màu;
+    // không chắc là nền thì tính là áo, miễn liền với áo ở dưới. Coi nhầm nền là áo chỉ làm viền hàm ở đó thu ít lại, coi nhầm áo là nền thì rách cổ áo
+    if (d.info.weak || d.info.neck || d.info.patch) { const X = j => (((x0+j%n+.5)/w*W-c[0])*u[0]+((y0+(j/n|0)+.5)/h*H-c[1])*u[1])/fw, Y = j => (((x0+j%n+.5)/w*W-c[0])*v[0]+((y0+(j/n|0)+.5)/h*H-c[1])*v[1])/fw, B2 = .07, box = j => [A[j]/B2, B[j]/B2, L[j]*.3/B2].map(Math.round), key = (a, b, g) => (a+40)*6400+(b+40)*80+g+20;
+      const pal = pick => [-1, 1].map(s => { const m = new Map(); let t = 0; for (let j = 0; j < M; j++) if (X(j)*s > -.1 && pick(j)) { const q = key(...box(j)); m.set(q, (m.get(q) || 0)+1); t++; } for (const [q, z] of m) if (z < Math.max(2, t*.004)) m.delete(q); return m; });
+      const isB = j => !inn[j] && D[at(j)+1] < 60 && D[at(j)] < 60, C0 = pal(j => !inn[j] && isC(at(j)) && Y(j) > .04), B0 = pal(j => isB(j) && Y(j) < -.34 && dS[j] > cell*.05);
+      // màu gần nhất trong bảng cách bao nhiêu nấc (0..4)
+      const gap = (m, j) => { const [a, b, g] = box(j); let r = 4; for (let p = -3; p < 4; p++) for (let q = -3; q < 4; q++) for (let z = -3; z < 4; z++) { const l = Math.sqrt(p*p+q*q+z*z); if (l < r && m.has(key(a+p, b+q, g+z))) r = l; } return r; };
+      const S = cloth.filter(i => Y(i) > .04 && Math.abs(X(i)) < .85), on = new Uint8Array(M), got = []; for (const i of S) on[i] = 1;
+      const top = j => -.34+Math.max(0, Math.abs(X(j))-.5)*1.1; // cổ áo cao nhất ở sát hàm rồi dốc dần ra vai
+      for (let z = 0; z < S.length; z++) { const i = S[z], x = i%n; for (const [j, ok] of [[i-1, x > 0], [i+1, x < n-1], [i-n, i >= n], [i+n, i < M-n]]) { if (!ok || on[j] || inn[j] || dS[j] > cell*.45 || Y(j) < top(j)) continue; const k = at(j); if (D[k] > 100 || hr && hr[k] > 60) continue; if (D[k+1] > 200) { on[j] = 1; S.push(j); continue; }
+        const t = X(j) < 0 ? 0 : 1, a = gap(C0[t], j), b = gap(B0[t], j); if (a > 1.5 && b < a*.75 || a > 1 && b < a && dS[j] > cell*.18 || a >= 4) continue; on[j] = 1; S.push(j); got.push(j); } }
+      // đường viền, nếp gấp tối lọt giữa áo: lấp kín
+      for (let z = 0; z < 3; z++) for (let j = n+1; j < M-n-1; j++) if (!on[j] && !inn[j] && D[at(j)] <= 100 && D[at(j)+1] <= 200 && !(hr && hr[at(j)] > 60) && Y(j) > top(j) && on[j-1]+on[j+1]+on[j-n]+on[j+n] > 2) { on[j] = 1; got.push(j); }
+      for (const j of got) { const k = at(j); D[k] = 0; D[k+1] = D[k+2] = 255; cloth.push(j); any = true; }
+      for (const j of got) for (const q of [j-1, j+1, j-n, j+n]) { const k = at(q); if (q >= 0 && q < M && !inn[q] && D[k] < 100 && D[k+1] > 40 && D[k+1] < 255) D[k+1] = D[k+2] = 255; } }
     const dC = far(i => !inn[i] && isC(at(i))), near = cloth.filter(i => dS[i] > 1.5 && dS[i] < reach*2.2); if (near.length < 12) continue;
     // màu vải lấy tại chỗ: mỗi đoạn mép áo một màu (ve trắng, cà vạt đỏ)
     const G = Math.max(4, Math.round(cell*.12)), gn = Math.ceil(n/G), gm = Math.ceil(m/G), bag = Array.from({ length:gn*gm }, () => []); for (const i of near) bag[(i/n/G|0)*gn+(i%n/G|0)].push(i);
